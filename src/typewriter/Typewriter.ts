@@ -19,8 +19,6 @@ const MAX_BACKLOG = 4;
 const MAX_BACKSPACE_BACKLOG = 0.3;
 /** Eingaben, die während eines Blattwechsels warten. */
 const MAX_PENDING = 80;
-/** Zeitpunkt des Anschlags im Rücklauf-Sample (Wagen schlägt an). */
-const RETURN_THUNK_AT = 1.15;
 
 export type TypewriterEvent = 'pageEnd' | 'change' | 'sheet' | 'input' | 'return';
 
@@ -58,6 +56,7 @@ export class Typewriter {
     readonly doc: TypedDocument,
     model: ModelId,
   ) {
+    this.audio.setModel(model);
     this.m = createMaterials();
     this.body = buildBody(this.m, model);
     this.group.add(this.body);
@@ -104,6 +103,7 @@ export class Typewriter {
 
   /** Tauscht das Gehäuse; die Mechanik bleibt, Maße und Bedienung ändern sich nicht. */
   setModel(id: ModelId): void {
+    this.audio.setModel(id);
     this.group.remove(this.body);
     this.body.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -204,7 +204,7 @@ export class Typewriter {
     this.doc.col--;
     const col = this.doc.col;
     this.doc.scheduleSave();
-    this.audio.play('soft', slot + 0.02);
+    this.audio.play('back', slot + 0.02);
     this.at(slot + 0.02, () => this.carriage.moveToCol(col, 0.06));
     if (!correcting) return;
     const line = this.doc.line;
@@ -251,7 +251,7 @@ export class Typewriter {
     const line = this.doc.line;
     this.doc.scheduleSave();
     this.emit('change');
-    this.audio.play('return', slot, { offset: Math.max(0, RETURN_THUNK_AT - (duration + 0.06)) });
+    this.audio.play('return', slot, { duration });
     this.at(slot, () => this.carriage.carriageReturn(0, line, duration, true));
   }
 
@@ -291,7 +291,7 @@ export class Typewriter {
     this.doc.col = col;
     this.doc.scheduleSave();
     this.emit('change');
-    this.audio.play('return', moveAt, { offset: Math.max(0, RETURN_THUNK_AT - (duration + 0.06)) });
+    this.audio.play('return', moveAt, { duration });
     this.at(moveAt, () => {
       this.ink.repaint(line, start, MAX_COLS - 1, this.doc.strikes);
       this.carriage.carriageReturn(col, line + 1, duration, true);
@@ -347,7 +347,10 @@ export class Typewriter {
     }
     this.sheetChanging = true;
     const slot = this.reserve(2.0, Infinity);
-    this.audio.play('return', slot, { offset: 0.3, gain: 0.6 });
+    this.audio.play('feed', slot, { duration: 0.75 });
+    this.audio.play('paper', slot + 0.1, { duration: 0.7 });
+    this.audio.play('paper', slot + 0.95, { duration: 0.35, gain: 0.8 });
+    this.audio.play('feed', slot + 1.05, { duration: 0.7 });
     this.at(slot, () => this.carriage.ejectPaper(0.8));
     this.at(slot + 0.9, () => {
       if (!discard) this.doc.nextSheet();

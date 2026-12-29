@@ -4,6 +4,7 @@ import { registerSW } from 'virtual:pwa-register';
 import { DefaultLoadingManager } from 'three';
 import { animator } from './animation/Tweens';
 import { AudioEngine } from './audio/AudioEngine';
+import { Ambience } from './audio/Ambience';
 import { RainSound } from './audio/RainSound';
 import { Music, trackTitle, TRACKS, type TrackId } from './audio/Music';
 import { DONATE_URL } from './config';
@@ -58,18 +59,28 @@ async function main(): Promise<void> {
   audio.setMuted(settings.muted);
   audio.setMusicVolume(settings.musicVolume);
   audio.setRainVolume(settings.rainVolume);
+  audio.setAmbienceVolume(settings.ambienceVolume);
   audio.setSoft(settings.softStrike);
   audio.setBellVolume(settings.bellVolume);
   audio.setReturnVolume(settings.returnVolume);
   document.body.classList.toggle('calm', settings.calm);
   let music: Music | undefined;
   let rainSound: RainSound | undefined;
+  let ambience: Ambience | undefined;
   let unlocked = false;
   const syncMusic = () => {
     if (!unlocked) return;
     if (music || settings.track) (music ??= new Music(audio.music.ctx, audio.music.out)).set(settings.track);
     if (rainSound || settings.rain) (rainSound ??= new RainSound(audio.rain.ctx, audio.rain.out)).set(settings.rain);
+    // Im Hintergrund-Tab soll nichts rauschen, was man nicht selbst eingeschaltet hat
+    const outside = settings.ambienceVolume > 0 && !document.hidden;
+    if (ambience || outside) {
+      ambience ??= new Ambience(audio.ambience.ctx, audio.ambience.out);
+      ambience.setPlace(settings.view, settings.time === 'night', settings.rain);
+      ambience.set(outside);
+    }
   };
+  document.addEventListener('visibilitychange', syncMusic);
 
   // Ein empfangener Brief läuft in einem eigenen Dokument, das eigene Blatt bleibt unangetastet
   let letter: Strike[][] | null = null;
@@ -247,8 +258,13 @@ async function main(): Promise<void> {
       audio.setMuted(next.muted);
       audio.setMusicVolume(next.musicVolume);
       audio.setRainVolume(next.rainVolume);
+      audio.setAmbienceVolume(next.ambienceVolume);
+      if (next.lamp !== settings.lamp) audio.play('chain');
+      if (!next.track !== !settings.track) audio.play('knob');
+      const night = next.time === 'night';
+      if (night !== (settings.time === 'night')) audio.play(night ? 'match' : 'blow');
       if (next.view !== settings.view) void stage.room.setView(next.view);
-      const soundChanged = next.track !== settings.track || next.rain !== settings.rain;
+      const soundChanged = (['track', 'rain', 'view', 'time'] as const).some((key) => next[key] !== settings[key]) || !next.ambienceVolume !== !settings.ambienceVolume;
       const hintsChanged = next.hints !== settings.hints || next.hintsSeen !== settings.hintsSeen;
       settings = { ...next };
       saveSettings(settings);
@@ -299,6 +315,7 @@ async function main(): Promise<void> {
     onDelete: (id) => doc.deleteFromDrawer(id),
     onToggle: (open) => {
       stage.covered = open;
+      if (open) audio.play('paper', 0, { duration: 0.45 });
       if (!open) stage.poke();
     },
   });

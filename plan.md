@@ -2,7 +2,7 @@
 
 > Zentrale Quelle für alle Planungsdetails. Jede Planänderung wird hier festgehalten (mit Versionsnummer).
 
-**Aktuelle Planversion:** v0.37.0 (2026-12-30) · **Aktuelle App-Version:** v1.20.0
+**Aktuelle Planversion:** v0.38.0 (2026-12-30) · **Aktuelle App-Version:** v1.21.0
 
 ---
 
@@ -22,7 +22,7 @@ originalgetreu. Hosting über **GitHub Pages**, installierbar als **PWA**.
 | 3D-Modell | **Prozedural im Code** aus Three.js-Geometrien (jedes Teil einzeln animierbar) |
 | Stack | **Vite + TypeScript + Three.js**, `vite-plugin-pwa`, Deployment per GitHub Actions |
 | Shader/Optik | `postprocessing`-Library (pmndrs): Depth of Field (Fokus Druckpunkt), Bloom (dezent), Vignette, Film Grain, ACES-Tonemapping, SSAO (abschaltbar). Papier & Tinte über prozedurale Canvas-Textur (statt eigener GLSL-Shader – einfacher, exportierbar) |
-| Sound | Echte Aufnahmen von **Wikimedia Commons** (Anschläge: CC BY 3.0, Rücklauf: CC BY 4.0, Glocke: CC0 – Namensnennung in `public/sounds/LICENSES.md`), als WAV zugeschnitten, Wiedergabe via **Web Audio API** mit Pitch-/Volume-Variation |
+| Sound | Echte Aufnahmen von **Wikimedia Commons** (Anschläge und Rücklauf: CC BY 4.0, Glocke: CC0 – Namensnennung in `public/sounds/LICENSES.md`), als WAV zugeschnitten, Wiedergabe via **Web Audio API** mit Pitch-/Volume-Variation |
 | Layout | **QWERTZ/QWERTY umschaltbar**, UI **Deutsch + Englisch** |
 | Lizenzen | CC0 bevorzugt; CC BY / CC BY-SA nur mit Namensnennung (README + `LICENSES.md` + Credits in der App). BY-SA gilt nur für die bearbeitete Bilddatei, nicht für den Code |
 | Atmosphäre | Geschlossenes Zimmer (weiße Putzwände, Dielenboden, Decke) mit Sprossenfenster knapp über Tischhöhe und Deko (Regale, Efeutute, Bücher, Bild, Tasse); Aussicht wählbar (Poly-Haven-Panoramen CC0, als Horizontband auf Kugel hinter dem Fenster); Tisch/Wand mit Poly-Haven-PBR-Texturen (CC0) |
@@ -96,6 +96,8 @@ schreibmaschine/
 │   ├── audio/
 │   │   ├── AudioEngine.ts   # Web Audio, Sample-Pool, Effektkette, Limiter, Unlock bei erster Eingabe
 │   │   ├── Music.ts         # Abspielen der eigenen Songs (public/music)
+│   │   ├── Soundscape.ts    # Basis der erzeugten Geräuschkulissen
+│   │   ├── Ambience.ts      # Geräusche vor dem Fenster je Aussicht
 │   │   └── RainSound.ts     # generiertes Regengeräusch
 │   ├── animation/
 │   │   └── Tweens.ts        # schlanke Tween-/Easing-Utilities, Queue für schnelles Tippen
@@ -167,6 +169,7 @@ Status hier in `plan.md` (Abschnitt 7). Bugfixes = PATCH, neue Features = MINOR.
 
 - **v0.0.1** (2026-10-29) – Initialplanung, Grundsatzentscheidungen getroffen (Abschnitt 2).
 - **v0.1.0** (2026-10-29) – Offene Punkte entschieden: Sounds von Wikimedia Commons (CC BY/CC0), Schrift Special Elite, vorerst lokal ohne GitHub. Papier-/Tinten-Optik über Canvas-Textur statt GLSL. App-Stand **v0.8.0** umgesetzt (Roadmap v0.1–v0.8 + PWA-Grundgerüst). Zusätzlich umgesetzt: Rücktaste mit Überschreiben, Tabulator, Feststelltaste, Text-Export, Gehäusefarben.
+- **v0.38.0** (2026-12-30) – Nutzerwunsch → App v1.21.0: Klangpaket. Die Anschläge der (elektrischen) Smith-Corona sind durch Ausschnitte aus „WWS Typewriter“ (mechanische Erika 5) ersetzt: 16 × `type_` (Aufschlag), 12 × `lift_` (Taste fällt zurück, rund 150 ms später, getrennt abgespielt), `run` (Wagenlauf, geloopt auf die Zeilenlänge), `stop`. Modellklang über `VOICES` in `AudioEngine.ts`. Zimmergeräusche und Kulisse (`Ambience.ts`, Zutaten je Aussicht in `PLACES`) sind vollständig erzeugt; gemeinsame Basis mit dem Regen ist `Soundscape.ts`. Regler wirken quadratisch, Einstellungsformat 3 rechnet alte Werte per Wurzel um. Gemessen: Tippen so laut wie vorher, Kulisse rund 8–15 dB unter dem Regen, Musik beim Tippen etwa 2–3 dB leiser.
 - **v0.37.0** (2026-12-30) – Nutzerwunsch → App v1.20.0: Goldene Stunde als dritte Tageszeit (`time: 'golden'`, in `Room.setTime(night, gold)` ein eigener Wert neben der Nacht). Der Abendhimmel entsteht im Himmel-Shader aus dem Tagbild (`uGold`), keine zusätzlichen Bilder. Bei Regen und Dämmerungsbildern (Dubai, Sternennacht) schwächer. Radio-Idee vom Nutzer verworfen, weil es schon Musik gibt. Tasse und Kerze zeitgemäß neu (`buildCoffeeSet`, `waxGeometry`): Wachsnasen sind Verformungen eines einzigen Zylinders. Schreibtisch entzerrt: Bücher links hinten, Kerze (28,5, −20), Radio (45, −21); die Kerze muss auch bei 16:10 und auf Tablets im Bild bleiben. Atmen von v1.17 war zu stark, v1.16 zu schwach: jetzt etwa ein Drittel von v1.17, ein Atemzug 6 s.
 - **v0.36.0** (2026-12-30) – Kritische Prüfung, alle drei Pakete umgesetzt → App v1.19.0. Stufen in `Quality.ts` (`TIERS`); „Automatisch“ misst mit einem künstlichen Shader statt mit der Szene, weil die Szene beim Kaltstart das Übersetzen mitmaß und zu niedrig einstufte. Das Ergebnis gilt 14 Tage. `REF_COST` stammt nur von einer RTX 4080, schwächere Karten sind hochgerechnet. Bei Überlast fällt erst die Stufe (nach drei langsamen Messfenstern), dann die Auflösung; von Hand gewählte Stufen ändern nur die Auflösung. Tiefenschärfe nur in die Ferne. Lampenschatten ohne `normalBias`: Die Normalen des Papiers zeigen vorn und am Blattende entgegengesetzt, eine Seite läge sonst im eigenen Schatten. Vorschaubilder nach `views/preview/` verschoben, weil der Service Worker die alten Pfade dauerhaft vorhält. Oberfläche: Ort, Musik, Stimmung, Nacht, Lampe, Regen und Ton nur noch im Atmosphäre-Menü (`airMenu`).
 - **v0.35.0** (2026-11-03) – Nutzerwunsch → App v1.18.0: Lampe von (−36, −15) nach (−31, 3), Ziel von (−9, 0, 8) auf (−3, 9, −3). Das Blatt steht fast senkrecht zur Kamera: Es wird nur hell, wenn die Lampe vor ihm steht. Der Schirm behält seine feste Drehung (0,65), auch wenn der Stab jetzt nach hinten zeigt; quer zum Stab sähe man von vorn in seine Unterseite. Symbol `lamp` neu: Gelenklampe, weil die Bankerlampe in 17 px wie ein Regenschirm wirkt.
@@ -208,15 +211,15 @@ Status hier in `plan.md` (Abschnitt 7). Bugfixes = PATCH, neue Features = MINOR.
 ## 8. Offene Punkte
 
 - **Automatische Grafikstufe** auf integrierter und schwacher Grafikkarte prüfen, dazu Lüfter und Akku.
-- **Ideen für mehr Nostalgie** (nicht entschieden): Geräusche je Aussicht und tickende Wanduhr; Spuren des Schreibens (verblassendes Farbband, Kaffeerand, zerknüllte Blätter, herunterbrennende Kerze); persönliche Dinge (Fotos, Postkarte der Stadt, Taschenuhr, gestempelte Briefe); Filmlook.
+- **Ideen für mehr Nostalgie** (nicht entschieden): tickende Wanduhr; Spuren des Schreibens (verblassendes Farbband, Kaffeerand, zerknüllte Blätter, herunterbrennende Kerze); persönliche Dinge (Fotos, Postkarte der Stadt, Taschenuhr, gestempelte Briefe); Filmlook.
 - **Tiefe in der Aussicht:** Noch offen: Bildrate auf echter GPU, Nachtansicht und Verhalten in Bewegung nicht vollständig geprüft (Nutzer verzichtete vor v1.11.0 auf weitere Tests), 3D-Vordergrund.
 - **Kaffee-Link eintragen** (`src/config.ts`), vorher Anbieter wählen und Steuer-/Impressumsfrage klären.
 - **Echte Smartphones testen:** Bildschirmtastatur (Android/Gboard, iOS), Vollbild + Lock, Bildrate nachts.
 - Konzeptideen (ungeprüft priorisiert): Schreibziele/Wortzähler, Kurz-Schreibimpulse, Tippen auf den 3D-Tasten, Schnee zum Regen, Papiersorten, Tintenauftrag nach Anschlagstärke, Farbband-Abnutzung.
 - Cozy-Ideen: Tag/Nacht nach Uhrzeit, Tippen auf den 3D-Tasten, verblassendes Farbband.
 - Test auf echten Geräten (Chrome, Firefox, Safari), Ton-Latenz, Performance auf schwächerer Hardware.
-- Ideen: Umgebungsgeräusche passend zur Aussicht (Wellen, Vögel, Grillen), weitere Aussichten, Musik-Varianten (Tonarten/Tempi).
-- Aus der Komfort-Liste noch offen: Tageszeit nach Uhrzeit, Kamera merken, Wiedergabeliste und Überblendung, Einschlaf-Timer, Geräusche passend zur Aussicht, Songs offline speichern, IndexedDB statt localStorage, Sichern und Öffnen als Datei, `pagehide`-Speichern, Wake Lock, Kerze als stille Uhr, Schreibimpuls, Feierabend-Geste.
+- Ideen: weitere Aussichten, Musik-Varianten (Tonarten/Tempi).
+- Aus der Komfort-Liste noch offen: Tageszeit nach Uhrzeit, Kamera merken, Wiedergabeliste und Überblendung, Einschlaf-Timer, Songs offline speichern, IndexedDB statt localStorage, Sichern und Öffnen als Datei, `pagehide`-Speichern, Wake Lock, Kerze als stille Uhr, Schreibimpuls, Feierabend-Geste.
 - Bundle-Größe (~720 kB JS, davon Three.js) – optional Code-Splitting.
 
 ---

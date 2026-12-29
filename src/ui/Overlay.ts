@@ -773,7 +773,7 @@ export class Overlay {
     const t = this.t;
     const s = this.settings;
     const { row, group, toggle } = this.rows(body);
-    const slider = (label: string, key: 'volume' | 'musicVolume' | 'rainVolume' | 'bellVolume' | 'returnVolume') => {
+    const slider = (label: string, key: 'volume' | 'musicVolume' | 'rainVolume' | 'ambienceVolume' | 'bellVolume' | 'returnVolume') => {
       const r = el('input');
       r.type = 'range';
       r.min = '0';
@@ -793,6 +793,7 @@ export class Overlay {
     group(t.groupMusic);
     slider(t.musicVolume, 'musicVolume');
     slider(t.rainVolume, 'rainVolume');
+    slider(t.ambienceVolume, 'ambienceVolume');
     group(t.groupTyping);
     toggle(t.softStrike, s.softStrike, (softStrike) => this.update({ softStrike }));
     slider(t.volume, 'volume');

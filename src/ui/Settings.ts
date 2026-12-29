@@ -21,6 +21,8 @@ export interface Settings {
   track: TrackId | '';
   musicVolume: number;
   rainVolume: number;
+  /** Leise Geräusche vor dem Fenster, passend zur Aussicht */
+  ambienceVolume: number;
   time: TimeOfDay;
   ribbon: RibbonId;
   model: ModelId;
@@ -59,21 +61,22 @@ export interface Settings {
 
 const KEY = 'schreibmaschine.settings';
 /** Stand der gespeicherten Einstellungen; fehlt er, stammen sie aus der Zeit vor v1.19 */
-const FORMAT = 2;
+const FORMAT = 3;
 
 function defaults(): Settings {
   const lang: Lang = navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
   return {
     layout: lang === 'de' ? 'qwertz' : 'qwerty',
     lang,
-    volume: 0.8,
+    volume: 0.9,
     muted: false,
     quality: 'auto',
     color: 'sage',
     view: 'alps',
     track: '',
-    musicVolume: 0.5,
-    rainVolume: 0.5,
+    musicVolume: 0.7,
+    rainVolume: 0.7,
+    ambienceVolume: 0.6,
     time: 'day',
     ribbon: 'black',
     model: 'reise',
@@ -114,6 +117,12 @@ export function loadSettings(): Settings {
     if (music && stored.track === undefined) merged.track = TRACKS[0];
     // Bis v0.20 teilten sich Musik und Regen einen Regler: Der Regen bleibt so laut wie zuletzt
     if (stored.rainVolume === undefined && stored.musicVolume !== undefined) merged.rainVolume = stored.musicVolume;
+    // Bis v1.20 waren die Regler linear: umrechnen, damit alles so laut bleibt wie eingestellt
+    if ((format ?? 0) < 3) {
+      for (const key of ['volume', 'musicVolume', 'rainVolume', 'bellVolume', 'returnVolume'] as const) {
+        if (stored[key] !== undefined || (key === 'rainVolume' && stored.musicVolume !== undefined)) merged[key] = Math.sqrt(merged[key]);
+      }
+    }
     // Bis v0.19 hieß „America“ noch „Song 1“
     if ((merged.track as string) === 'SchreibMaschine - Song 1') merged.track = 'SchreibMaschine - America';
     if (merged.track && !TRACKS.includes(merged.track)) merged.track = '';

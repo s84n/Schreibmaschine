@@ -71,8 +71,7 @@ Planung und Ideen stehen in [`plan.md`](plan.md), alle Änderungen in [`CHANGELO
 Dieses Projekt steht auf den Schultern von Menschen, die ihre Arbeit frei teilen. Danke!
 
 **Klänge** – [Wikimedia Commons](https://commons.wikimedia.org)
-- Tastenanschläge: [„Smith-Corona Prestige Auto 12 typing“](https://commons.wikimedia.org/wiki/File:Smith-Corona_Prestige_Auto_12_typing.ogg) von **lonemonk**, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
-- Wagenrücklauf: [„WWS Typewriter“](https://commons.wikimedia.org/wiki/File:WWS_Typewriter.ogg) von **Work With Sounds / Konrad Gutkowski**, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Tastenanschläge und Wagenrücklauf: [„WWS Typewriter“](https://commons.wikimedia.org/wiki/File:WWS_Typewriter.ogg) von **Work With Sounds / Konrad Gutkowski**, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 - Glocke: [„typewriter-ding-near-mono“](https://commons.wikimedia.org/wiki/File:406243_stubb_typewriter-ding-near-mono.wav) von **_stubb**, CC0
 
 **Aussichten aus dem Fenster**

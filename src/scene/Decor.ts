@@ -246,8 +246,28 @@ export function buildCoffeeSet(): THREE.Group {
   tip.position.set(7.3, 0.36, 0);
   silver.side = THREE.DoubleSide;
   spoon.add(bowl, new THREE.Mesh(stem, silver), tip);
-  spoon.position.set(-2.6, 0.98, 4.7);
-  spoon.rotation.set(0, 0.12, 0.03);
+  spoon.position.set(-2.3, 0, 4.3);
+  spoon.rotation.set(0, 0.1, 0.02);
+  // So weit anheben, dass er die Untertasse gerade berührt und nirgends hindurchragt
+  spoon.updateWorldMatrix(true, true);
+  const profile = [...top].reverse();
+  const plateY = (radius: number): number => {
+    const i = profile.findIndex((p) => p.x >= radius);
+    if (i < 0) return radius < 6.6 ? 1.2 : 0;
+    if (i === 0) return profile[0].y;
+    const [a, b] = [profile[i - 1], profile[i]];
+    return a.y + ((b.y - a.y) * (radius - a.x)) / (b.x - a.x);
+  };
+  const v = new THREE.Vector3();
+  let lift = 0;
+  spoon.traverse((o) => {
+    const pos = (o as THREE.Mesh).geometry?.getAttribute('position');
+    for (let i = 0; pos && i < pos.count; i++) {
+      v.fromBufferAttribute(pos as THREE.BufferAttribute, i).applyMatrix4(o.matrixWorld);
+      lift = Math.max(lift, plateY(Math.hypot(v.x, v.z)) + 0.05 - v.y);
+    }
+  });
+  spoon.position.y = lift;
   g.add(spoon);
   return shadowed(g);
 }

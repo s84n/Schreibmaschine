@@ -2,6 +2,22 @@
 
 Alle Versionen folgen [SemVer](https://semver.org/lang/de/) (`MAJOR.MINOR.PATCH`).
 
+## [1.21.0] – 2026-12-30
+
+### Hinzugefügt
+- **Vor dem Fenster:** Jede Aussicht hat jetzt eine leise Geräuschkulisse: Brandung und Möwen, Wind und Vögel, Stadtrauschen, nachts Grillen. Eigener Regler unter „Klang“; im Hintergrund-Tab verstummt sie.
+- **Klänge im Zimmer:** Lampenkette, Streichholz und Auspusten der Kerze, Radioknopf und raschelndes Papier.
+- **Drei Maschinen, drei Klänge:** Die Büromaschine klingt schwer und tief, die flache Reisemaschine hell und knapp.
+
+### Geändert
+- **Echte mechanische Maschine:** Anschläge, zurückfallende Tasten und Wagenlauf stammen jetzt von einer mechanischen Erika 5. Leertaste, Rücktaste und Blattwechsel haben eigene Geräusche.
+- **Wagenrücklauf:** Er surrt so lange, wie die Zeile war, und schlägt nach langen Zeilen härter an.
+- **Musik:** Sie tritt beim Tippen etwas zurück und kommt in der Schreibpause wieder.
+- **Lautstärkeregler:** Sie wirken gleichmäßiger. Gespeicherte Einstellungen werden umgerechnet und bleiben gleich laut.
+
+### Behoben
+- Der Kaffeelöffel ragt nicht mehr durch die Untertasse.
+
 ## [1.20.0] – 2026-12-30
 
 ### Hinzugefügt
