@@ -50,6 +50,9 @@ const uniforms = {
   // Nachts: Fenster und Laternen über dem abgedunkelten Tagbild
   uNightLights: { value: null as THREE.Texture | null },
   uNightGlow: { value: 0 },
+  // Goldene Stunde: Stärke und Richtung der tiefen Sonne
+  uGold: { value: 0 },
+  uSunDir: { value: new THREE.Vector3(0, 0, 1) },
 };
 
 const LIFE_HEAD = /* glsl */ `
@@ -60,7 +63,8 @@ const LIFE_HEAD = /* glsl */ `
   uniform sampler2D uDepthMap;
   uniform vec3 uHazeColor, uParallax;
   uniform sampler2D uNightLights;
-  uniform float uNightGlow;
+  uniform float uNightGlow, uGold;
+  uniform vec3 uSunDir;
   varying vec3 vLifeDir;
   float lifeHash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -155,6 +159,24 @@ const LIFE_MAP = /* glsl */ `
   vec4 sampledDiffuseColor = uLifeOn > 0.5 ? textureGrad(map, lifeUv + lifeOff, lifeDx, lifeDy) : lifeBase;
   sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, uHazeColor, depthHaze * (1.0 - uNightGlow * 0.6));
   sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.96, 0.97, 1.0), lifeCloud) + lifeAdd;
+  if (uGold > 0.0) {
+    vec3 goldDir = normalize(vLifeDir);
+    vec3 c = sampledDiffuseColor.rgb;
+    float lum = dot(c, vec3(0.3, 0.55, 0.15));
+    // Himmel: am Horizont glühend orange, darüber rosa, oben violettblau
+    float y = goldDir.y;
+    vec3 dusk = mix(vec3(1.75, 0.72, 0.2), vec3(1.35, 0.62, 0.42), smoothstep(0.0, 0.16, y));
+    dusk = mix(dusk, vec3(0.62, 0.5, 0.78), smoothstep(0.12, 0.5, y));
+    float blue = smoothstep(0.0, 0.12, c.b - c.r);
+    float pale = smoothstep(0.35, 0.6, lum) * smoothstep(0.16, 0.05, abs(c.r - c.b)) * smoothstep(-0.01, 0.04, y);
+    float sky = max(blue, pale);
+    // Die Landschaft behält ihre Farben, nur wärmer und mit kräftigeren Kontrasten
+    vec3 land = mix(vec3(lum), c, 1.15) * vec3(1.25, 0.74, 0.4) * (0.62 + 0.5 * lum);
+    vec3 graded = mix(land, lum * dusk, sky * 0.88);
+    float toSun = max(dot(goldDir, uSunDir), 0.0);
+    graded += (vec3(1.0, 0.42, 0.08) * pow(toSun, 7.0) * 0.55 + vec3(1.0, 0.75, 0.35) * pow(toSun, 60.0) * 0.9) * (0.15 + lum);
+    sampledDiffuseColor.rgb = mix(c, graded, uGold);
+  }
   diffuseColor *= sampledDiffuseColor;
   if (uNightGlow > 0.0) {
     // Nach der Abdunklung: Lichter leuchten von selbst; ein paar Fenster flackern sacht
@@ -192,6 +214,12 @@ export function setPanoramaDepth(map: THREE.Texture | undefined, depth: ViewDept
 export function setPanoramaLights(lights: THREE.Texture | undefined, glow: number): void {
   uniforms.uNightLights.value = lights ?? null;
   uniforms.uNightGlow.value = lights ? glow : 0;
+}
+
+/** Goldene Stunde mit Stärke 0–1; `sun` zeigt zur Sonne, in den Koordinaten der Panoramakugel. */
+export function setPanoramaGold(gold: number, sun: THREE.Vector3): void {
+  uniforms.uGold.value = gold;
+  uniforms.uSunDir.value.copy(sun);
 }
 
 /** Kameraversatz gegenüber der Grundstellung, in den Koordinaten der Panoramakugel. */

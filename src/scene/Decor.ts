@@ -147,59 +147,108 @@ export function buildShelf(m: DecorMaterials, width: number, depth: number): THR
   return shadowed(g);
 }
 
-/** Drehung der Tasse im Zimmer (Henkel nach vorn rechts). */
-export const MUG_TURN = 0.6;
-/** Winkel des Aufdrucks auf der Tasse, sodass er im Zimmer zur Standardkamera zeigt. */
-const PRINT_FACING = 0.22;
+/** Weiche Kurve durch die Stützpunkte [Radius, Höhe], für Drehkörper. */
+const curve = (pts: [number, number][], n: number): THREE.Vector2[] => new THREE.SplineCurve(pts.map(([x, y]) => new THREE.Vector2(x, y))).getPoints(n);
 
-/** Kaffeetasse; Ursprung = Boden. */
-export function buildMug(): THREE.Group {
-  const g = new THREE.Group();
-  const ceramic = new THREE.MeshPhysicalMaterial({ color: '#efe8dc', roughness: 0.25, clearcoat: 0.8 });
-  const profile = [
-    new THREE.Vector2(0, 0),
-    new THREE.Vector2(3.4, 0),
-    new THREE.Vector2(3.8, 0.6),
-    new THREE.Vector2(4.0, 9),
-    new THREE.Vector2(3.6, 9),
-    new THREE.Vector2(3.45, 1),
-    new THREE.Vector2(0, 1),
-  ];
-  g.add(new THREE.Mesh(new THREE.LatheGeometry(profile, 40), ceramic));
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.55, 12, 24, Math.PI * 1.2), ceramic);
-  handle.rotation.z = -Math.PI * 0.6;
-  handle.position.set(4.2, 4.8, 0);
-  g.add(handle);
-  const coffee = new THREE.Mesh(
-    new THREE.CircleGeometry(3.5, 32),
-    new THREE.MeshPhysicalMaterial({ color: '#2a170c', roughness: 0.1, clearcoat: 1 }),
-  );
-  coffee.rotation.x = -Math.PI / 2;
-  coffee.position.y = 7.6;
-  g.add(coffee);
+/** Oberkante des Kaffees über dem Tisch: Dort steigt der Dampf auf. */
+export const COFFEE_Y = 6.6;
 
-  // Aufdruck auf der dem Betrachter zugewandten Seite
+/** Kaffee von oben: fast schwarz, zum Rand hin heller, mit ein paar Bläschen. */
+function coffeeTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 300;
+  c.width = c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#3a2416';
-  ctx.textAlign = 'center';
-  ctx.font = '74px "Special Elite", serif';
-  ctx.fillText('made with', 256, 118);
-  ctx.font = '104px "Special Elite", serif';
-  ctx.fillText('coffee', 256, 222);
-  ctx.fillRect(166, 250, 180, 5);
+  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, '#24120a');
+  g.addColorStop(0.8, '#2e180c');
+  g.addColorStop(0.93, '#5a3216');
+  g.addColorStop(1, '#8a5a2c');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  const r = rng(31);
+  ctx.strokeStyle = 'rgba(190, 140, 85, 0.7)';
+  for (let i = 0; i < 26; i++) {
+    const a = 2.2 + r() * 1.5;
+    const d = 108 + r() * 12;
+    ctx.beginPath();
+    ctx.arc(128 + Math.cos(a) * d, 128 + Math.sin(a) * d, 1.5 + r() * 3, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 8;
-  const arc = 2.2;
-  const print = new THREE.Mesh(
-    new THREE.CylinderGeometry(3.975, 3.86, 5, 32, 1, true, PRINT_FACING - arc / 2, arc),
-    new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4 }),
-  );
-  print.position.y = 5;
-  g.add(print);
+  return tex;
+}
+
+/** Kaffeegedeck aus Porzellan mit grünem Band und Goldrand, dazu ein Löffel. Ursprung = Tischplatte, Henkel nach +x. */
+export function buildCoffeeSet(): THREE.Group {
+  const g = new THREE.Group();
+  const china = new THREE.MeshPhysicalMaterial({ color: '#f0e7d5', roughness: 0.22, clearcoat: 0.9, clearcoatRoughness: 0.12 });
+  const band = new THREE.MeshPhysicalMaterial({ color: '#4f7260', roughness: 0.25, clearcoat: 0.9, clearcoatRoughness: 0.12 });
+  const gold = new THREE.MeshStandardMaterial({ color: '#c79a4b', metalness: 1, roughness: 0.28 });
+  const silver = new THREE.MeshStandardMaterial({ color: '#c9c4ba', metalness: 1, roughness: 0.26 });
+  const lathe = (pts: THREE.Vector2[], mat: THREE.Material, y = 0) => {
+    const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 64), mat);
+    m.position.y = y;
+    g.add(m);
+  };
+  const ring = (radius: number, y: number, thick: number) => {
+    const m = new THREE.Mesh(new THREE.TorusGeometry(radius, thick, 8, 72), gold);
+    m.rotation.x = Math.PI / 2;
+    m.position.y = y;
+    g.add(m);
+  };
+
+  // Untertasse: flacher Spiegel, sanft hochgezogene Fahne
+  lathe([new THREE.Vector2(0, 0.1), new THREE.Vector2(3.2, 0.1), new THREE.Vector2(3.3, 0), ...curve([[3.6, 0.05], [5, 0.5], [6.5, 1.12]], 14)], china);
+  const top = curve([[6.5, 1.14], [5.4, 0.78], [4, 0.42], [2.9, 0.36]], 24);
+  lathe([...top, new THREE.Vector2(0, 0.36)], china);
+  lathe(top.slice(4, 10).map((p) => new THREE.Vector2(p.x, p.y + 0.02)), band);
+  ring(6.5, 1.13, 0.07);
+  ring(top[4].x, top[4].y + 0.02, 0.035);
+  ring(top[9].x, top[9].y + 0.02, 0.035);
+
+  // Tasse: schmaler Fuß, bauchig, am Rand leicht ausgestellt
+  const base = 0.36;
+  lathe([new THREE.Vector2(1.9, 0), new THREE.Vector2(2.15, 0), new THREE.Vector2(2.1, 0.5)], china, base);
+  const outer = curve([[2.05, 0.45], [3.3, 1.5], [3.85, 3.3], [3.95, 5.2], [4.25, 6.9]], 40);
+  const inner = curve([[4.17, 6.9], [3.8, 5.2], [3.68, 3.3], [3.1, 1.6], [0, 0.8]], 32);
+  lathe([...outer, ...inner], china, base);
+  const from = 25;
+  const to = 34;
+  lathe(outer.slice(from, to + 1).map((p) => new THREE.Vector2(p.x + 0.02, p.y)), band, base);
+  ring(outer[from].x + 0.02, base + outer[from].y, 0.04);
+  ring(outer[to].x + 0.02, base + outer[to].y, 0.04);
+  ring(4.21, base + 6.9, 0.075);
+
+  // Henkel wie ein Ohr geschwungen, oben mit kleinem Sporn für den Daumen
+  const ear = new THREE.CatmullRomCurve3([[3.8, 5.7], [4.9, 6.35], [6.1, 5.9], [6.2, 4.5], [5.2, 3.1], [3.6, 2.5]].map(([x, y]) => new THREE.Vector3(x, y + base, 0)));
+  const handle = new THREE.TubeGeometry(ear, 40, 0.34, 12);
+  handle.scale(1, 1, 1.25);
+  const spur = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), china);
+  spur.scale.set(1.25, 0.7, 1.1);
+  spur.position.set(5.75, 6.55 + base, 0);
+  spur.rotation.z = -0.35;
+  g.add(new THREE.Mesh(handle, china), spur);
+
+  const coffee = new THREE.Mesh(new THREE.CircleGeometry(4.0, 48), new THREE.MeshPhysicalMaterial({ map: coffeeTexture(), roughness: 0.08, clearcoat: 1 }));
+  coffee.rotation.x = -Math.PI / 2;
+  coffee.position.y = COFFEE_Y - 0.1;
+  g.add(coffee);
+
+  // Löffel auf der Untertasse, vorn quer
+  const spoon = new THREE.Group();
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), silver);
+  bowl.scale.set(1.25, 0.32, 0.8);
+  const stem = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[1.15, 0, 0], [2.2, 0.22, 0], [4.5, 0.3, 0], [7.2, 0.5, 0]].map(([x, y, z]) => new THREE.Vector3(x, y, z))), 20, 0.17, 8);
+  stem.scale(1, 0.7, 1.3);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 10), silver);
+  tip.scale.set(1.7, 0.3, 1);
+  tip.position.set(7.3, 0.36, 0);
+  silver.side = THREE.DoubleSide;
+  spoon.add(bowl, new THREE.Mesh(stem, silver), tip);
+  spoon.position.set(-2.6, 0.98, 4.7);
+  spoon.rotation.set(0, 0.12, 0.03);
+  g.add(spoon);
   return shadowed(g);
 }
 

@@ -2,12 +2,12 @@ import * as THREE from 'three';
 import { animator, ease, type TweenHandle } from '../animation/Tweens';
 import { buildBookStack, buildBooks } from './Books';
 import { buildCurtainGeometry, buildPencilCup, curtainMaterial, buildRainGlass, Candle, DeskLamp, Dust, FairyLights, LightShafts, PaperStack, Steam } from './Cozy';
-import { buildMug, buildPicture, buildShelf, buildTrailingPlant, MUG_TURN, Radio, woodBox, type DecorMaterials } from './Decor';
+import { buildCoffeeSet, buildPicture, buildShelf, buildTrailingPlant, COFFEE_Y, Radio, woodBox, type DecorMaterials } from './Decor';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { mergeStatic } from './merge';
 import { buildGlassDirt, buildWindowStyle, WIN, WINDOW_STYLES, type WindowStyleId } from './WindowStyles';
 import { RoomTargets } from './Targets';
-import { animatePanorama, OutdoorParticles, setPanoramaDepth, setPanoramaLife, setPanoramaMotion, setPanoramaLights, setPanoramaParallax, tickPanorama, type ViewDepth, type ViewLife } from './OutdoorLife';
+import { animatePanorama, OutdoorParticles, setPanoramaDepth, setPanoramaGold, setPanoramaLife, setPanoramaMotion, setPanoramaLights, setPanoramaParallax, tickPanorama, type ViewDepth, type ViewLife } from './OutdoorLife';
 
 export type ViewId = 'alps' | 'winterlake' | 'nordiclake' | 'mediterranean' | 'chinavillage' | 'japanforest' | 'starnight' | 'istanbul' | 'newyork' | 'dubai' | 'rio' | 'paris' | 'udaipur' | 'elmina' | 'granada' | 'buenosaires' | 'machupicchu' | 'serengeti';
 
@@ -66,11 +66,15 @@ const WALL_Z = -34;
 const ROOM = { x0: -100, x1: 100, z0: WALL_Z, z1: 130, floor: DESK_Y - 76, ceil: 150 };
 /** Wandfarbe: gebrochenes Weiß für Kontrast zum dunklen Tisch */
 const WALL_COLOR = '#fbf7f0';
-const MUG_POS = { x: 25, z: 1 };
-/** Rechts neben der Tasse, etwas zum Rand hin */
-const CANDLE_POS = { x: 40, z: -5 };
+const MUG_POS = { x: 26.3, z: -1 };
+/** Henkel nach vorn rechts */
+const MUG_TURN = 0.55;
+/** Zwischen Maschine und Radio, damit die Flamme auch auf schmaleren Bildschirmen zu sehen ist */
+const CANDLE_POS = { x: 28.5, z: -20 };
 const STACK_POS = { x: 29, z: 21 };
-const BOOKS_POS = { x: 38, z: -24 };
+/** Rechts hinten steht das Radio frei auf dem Tisch, links hinten liegen die Bücher */
+const RADIO_POS = { x: 45, z: -21 };
+const BOOKS_POS = { x: -45, z: -19 };
 const LAMP_POS = new THREE.Vector3(-31, DESK_Y, 3);
 const PENCILS_POS = { x: -30, z: -26 };
 /** Dorthin zeigt die Schreibtischlampe: schräg von vorn auf Maschine und Blatt */
@@ -90,6 +94,12 @@ const NIGHT_LIGHT = 0.28;
 const NIGHT_AMBIENT = 0.075;
 const NIGHT_TINT = new THREE.Color(0.075, 0.1, 0.2);
 const DUSK_TINT = new THREE.Color(0.75, 0.75, 0.8);
+/** Sonne am Tag und zur goldenen Stunde: tief links hinter dem Fenster, das gibt lange Sprossenschatten */
+const SUN_POS = new THREE.Vector3(-80, 120, -160);
+const GOLD_POS = new THREE.Vector3(-100, 74, -165);
+const GOLD_LIGHT = new THREE.Color('#ff9440');
+const GOLD_GAIN = 1.7;
+const GOLD_AMBIENT = 0.5;
 /** Leuchtkraft der Lichtmaske */
 const NIGHT_LIGHTS_GAIN = 0.9;
 /** Regenwetter: grauer Himmel, weniger Licht von draußen */
@@ -130,6 +140,11 @@ export class Room {
   /** Tagwerte der aktuellen Aussicht; der Nachtfaktor wird in applyLight() daraufgerechnet */
   private readonly dayLight = { color: new THREE.Color('#fff3e0'), intensity: 2, ambient: 0.55 };
   private night = 0;
+  /** Goldene Stunde, 0–1 */
+  private gold = 0;
+  private readonly sunLocal = new THREE.Vector3();
+  private readonly sunColor = new THREE.Color();
+  private readonly outsideInverse = new THREE.Matrix4();
   private fade = 0;
   private dusk = false;
   private rain = 0;
@@ -139,7 +154,7 @@ export class Room {
   private readonly steam = new Steam();
   readonly paper = new PaperStack(13);
   private readonly outdoorParticles = new OutdoorParticles();
-  private readonly dust = new Dust(new THREE.Vector3(CANDLE_POS.x, 11, CANDLE_POS.z));
+  private readonly dust = new Dust(new THREE.Vector3(CANDLE_POS.x, 15, CANDLE_POS.z));
   private readonly shafts: LightShafts;
   private shaftsOn = true;
   private lifeOn = true;
@@ -191,7 +206,7 @@ export class Room {
 
     // Licht durchs Fenster (fällt von hinten links auf die Maschine)
     this.windowLight = new THREE.DirectionalLight('#fff3e0', 2);
-    this.windowLight.position.set(-80, 120, -160);
+    this.windowLight.position.copy(SUN_POS);
     this.windowLight.target.position.set(0, 0, 0);
     // Der Schatten der Sprossen: Der Ausschnitt deckt Fenster und Tisch ab
     const sun = this.windowLight.shadow;
@@ -292,9 +307,12 @@ export class Room {
     drop(this.lightsCache, (k) => this.recent.includes(k));
   }
 
-  /** Überblendet zwischen Tag (0) und Nacht (1). */
-  setNight(n: number): void {
+  /** Tageszeit: Nacht und goldene Stunde jeweils 0–1, beide 0 = Tag. */
+  setTime(n: number, gold: number): void {
     this.night = n;
+    this.gold = gold;
+    this.windowLight.position.lerpVectors(SUN_POS, GOLD_POS, gold);
+    this.shafts.setGold(gold);
     if (n > 0) void this.loadLights();
     this.candle.setNight(n);
     this.fairy.setNight(n);
@@ -312,7 +330,7 @@ export class Room {
     };
     const t = this.targets;
     const { x: cx, z: cz } = CANDLE_POS;
-    t.add('candle', box(11, 19, 11, cx, DESK_Y + 9, cz), new THREE.Vector3(cx, DESK_Y + 15, cz));
+    t.add('candle', box(11, 22, 11, cx, DESK_Y + 11, cz), new THREE.Vector3(cx, DESK_Y + 18, cz));
     const head = this.lamp.head.clone().add(LAMP_POS);
     // Fuß, Stab und Schirm: Die ganze Lampe ist anklickbar
     t.add('lamp', box(19, head.y - DESK_Y + 6, 16, LAMP_POS.x + 2, (head.y + DESK_Y + 6) / 2, LAMP_POS.z), head.clone().add(new THREE.Vector3(0, 6, 0)));
@@ -396,13 +414,17 @@ export class Room {
 
   private applyLight(): void {
     const n = this.night;
-    this.windowLight.color.copy(this.dayLight.color).lerp(MOON_LIGHT, n);
     const r = this.rain;
+    // Hinter Regenwolken bleibt von der Abendsonne nur ein Schimmer; Dämmerungsbilder sind schon warm genug
+    const g = this.gold * (1 - 0.6 * r) * (this.dusk ? 0.35 : 1);
+    this.windowLight.color.copy(this.dayLight.color).lerp(GOLD_LIGHT, g).lerp(MOON_LIGHT, n);
     const day = this.dayLight;
-    this.windowLight.intensity = (day.intensity * (this.sunShadow ? SUN_GAIN : 1) + (NIGHT_LIGHT - day.intensity * (this.sunShadow ? SUN_GAIN : 1)) * n) * (1 - 0.55 * r);
+    const sunlight = day.intensity * (this.sunShadow ? SUN_GAIN : 1) * (1 + (GOLD_GAIN - 1) * g);
+    this.windowLight.intensity = (sunlight + (NIGHT_LIGHT - sunlight) * n) * (1 - 0.55 * r);
     // Unter grauem Himmel gibt es keine scharfen Schatten
     this.windowLight.shadow.intensity = this.dusk ? 0.5 : 1 - 0.7 * r * (1 - n);
-    this.scene.environmentIntensity = (day.ambient + (NIGHT_AMBIENT - day.ambient) * n) * (1 - 0.25 * r * (1 - n));
+    const ambient = day.ambient * (1 - (1 - GOLD_AMBIENT) * g);
+    this.scene.environmentIntensity = (ambient + (NIGHT_AMBIENT - ambient) * n) * (1 - 0.25 * r * (1 - n));
     const tint = this.dusk ? DUSK_TINT : NIGHT_TINT;
     setPanoramaLights(this.lightsMap, n * this.fade * NIGHT_LIGHTS_GAIN * (1 - 0.35 * r));
     const outside = (c: THREE.Color, t: THREE.Color) => {
@@ -414,14 +436,19 @@ export class Room {
     outside(this.outsideMat.color, tint);
     // Der Schleier auf der Scheibe nimmt die Helligkeit von draußen an, die Aussicht liegt gedämpft dahinter
     outside(this.glassDirt.color, tint);
+    this.glassDirt.color.lerp(this.sunColor.copy(GOLD_LIGHT).multiplyScalar(this.fade), 0.55 * g * (1 - n));
     this.outsideMat.color.multiply(GLASS_TINT);
+    this.outside.updateWorldMatrix(true, false);
+    setPanoramaGold(g * (1 - n), this.sunLocal.copy(this.windowLight.position).transformDirection(this.outsideInverse.copy(this.outside.matrixWorld).invert()));
     // Sonnenlicht gibt es nur am hellen Tag: nicht nachts, kaum bei Regen und in der Dämmerung
     const sun = (1 - n) * (1 - 0.8 * r) * (this.dusk ? 0.2 : 1);
     this.shafts.setPower(this.shaftsOn ? sun * this.shaftStrength : 0);
     this.backWallMat.emissiveIntensity = this.scene.environmentIntensity * 1.1;
+    this.backWallMat.emissive.set(WALL_COLOR).lerp(GOLD_LIGHT, 0.45 * g * (1 - n));
     // Der Stoff lässt Tageslicht durch und leuchtet im Gegenlicht leicht auf
     this.curtainMat.emissiveIntensity = 0.1 + 0.2 * sun;
-    this.dust.setLight(sun, n);
+    this.curtainMat.emissive.set(CURTAIN_COLOR).lerp(GOLD_LIGHT, 0.6 * g);
+    this.dust.setLight(sun * (1 + 0.6 * g), n, g);
     this.outdoorParticles.setLight(this.fade, n, r);
     // Tropfen spiegeln nachts nur noch wenig Himmel
     this.rainGlass.uniforms.uLight.value = 1 + (0.22 - 1) * n;
@@ -751,13 +778,13 @@ export class Room {
     g.add(rightShelf, rightBooks, rightPlant);
 
     // Kaffeetasse rechts neben der Maschine
-    const mug = buildMug();
+    const mug = buildCoffeeSet();
     mug.position.set(MUG_POS.x, DESK_Y, MUG_POS.z);
     mug.rotation.y = -MUG_TURN;
-    this.steam.group.position.set(MUG_POS.x, DESK_Y + 8, MUG_POS.z);
+    this.steam.group.position.set(MUG_POS.x, DESK_Y + COFFEE_Y, MUG_POS.z);
     g.add(mug, this.steam.group);
 
-    // Kerze rechts neben der Tasse
+    // Kerze hinter der Tasse
     this.candle.group.position.set(CANDLE_POS.x, DESK_Y, CANDLE_POS.z);
     g.add(this.candle.group);
 
@@ -768,11 +795,9 @@ export class Room {
     // Schreibtisch-Kleinigkeiten
     const stack = buildBookStack(9);
     stack.position.set(BOOKS_POS.x, DESK_Y, BOOKS_POS.z);
-    stack.rotation.y = 0.25;
-    // Das Radio steht auf dem Bücherstapel
-    const booksTop = new THREE.Box3().setFromObject(stack).max.y;
-    this.radio.group.position.set(BOOKS_POS.x, booksTop, BOOKS_POS.z);
-    this.radio.group.rotation.y = -0.18;
+    stack.rotation.y = Math.PI / 2 - 0.15;
+    this.radio.group.position.set(RADIO_POS.x, DESK_Y, RADIO_POS.z);
+    this.radio.group.rotation.y = -0.3;
     g.add(this.radio.group);
     const pencils = buildPencilCup(4);
     pencils.position.set(PENCILS_POS.x, DESK_Y, PENCILS_POS.z);

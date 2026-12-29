@@ -2,7 +2,7 @@
 
 > Zentrale Quelle für alle Planungsdetails. Jede Planänderung wird hier festgehalten (mit Versionsnummer).
 
-**Aktuelle Planversion:** v0.36.0 (2026-12-30) · **Aktuelle App-Version:** v1.19.0
+**Aktuelle Planversion:** v0.37.0 (2026-12-30) · **Aktuelle App-Version:** v1.20.0
 
 ---
 
@@ -167,6 +167,7 @@ Status hier in `plan.md` (Abschnitt 7). Bugfixes = PATCH, neue Features = MINOR.
 
 - **v0.0.1** (2026-10-29) – Initialplanung, Grundsatzentscheidungen getroffen (Abschnitt 2).
 - **v0.1.0** (2026-10-29) – Offene Punkte entschieden: Sounds von Wikimedia Commons (CC BY/CC0), Schrift Special Elite, vorerst lokal ohne GitHub. Papier-/Tinten-Optik über Canvas-Textur statt GLSL. App-Stand **v0.8.0** umgesetzt (Roadmap v0.1–v0.8 + PWA-Grundgerüst). Zusätzlich umgesetzt: Rücktaste mit Überschreiben, Tabulator, Feststelltaste, Text-Export, Gehäusefarben.
+- **v0.37.0** (2026-12-30) – Nutzerwunsch → App v1.20.0: Goldene Stunde als dritte Tageszeit (`time: 'golden'`, in `Room.setTime(night, gold)` ein eigener Wert neben der Nacht). Der Abendhimmel entsteht im Himmel-Shader aus dem Tagbild (`uGold`), keine zusätzlichen Bilder. Bei Regen und Dämmerungsbildern (Dubai, Sternennacht) schwächer. Radio-Idee vom Nutzer verworfen, weil es schon Musik gibt. Tasse und Kerze zeitgemäß neu (`buildCoffeeSet`, `waxGeometry`): Wachsnasen sind Verformungen eines einzigen Zylinders. Schreibtisch entzerrt: Bücher links hinten, Kerze (28,5, −20), Radio (45, −21); die Kerze muss auch bei 16:10 und auf Tablets im Bild bleiben. Atmen von v1.17 war zu stark, v1.16 zu schwach: jetzt etwa ein Drittel von v1.17, ein Atemzug 6 s.
 - **v0.36.0** (2026-12-30) – Kritische Prüfung, alle drei Pakete umgesetzt → App v1.19.0. Stufen in `Quality.ts` (`TIERS`); „Automatisch“ misst mit einem künstlichen Shader statt mit der Szene, weil die Szene beim Kaltstart das Übersetzen mitmaß und zu niedrig einstufte. Das Ergebnis gilt 14 Tage. `REF_COST` stammt nur von einer RTX 4080, schwächere Karten sind hochgerechnet. Bei Überlast fällt erst die Stufe (nach drei langsamen Messfenstern), dann die Auflösung; von Hand gewählte Stufen ändern nur die Auflösung. Tiefenschärfe nur in die Ferne. Lampenschatten ohne `normalBias`: Die Normalen des Papiers zeigen vorn und am Blattende entgegengesetzt, eine Seite läge sonst im eigenen Schatten. Vorschaubilder nach `views/preview/` verschoben, weil der Service Worker die alten Pfade dauerhaft vorhält. Oberfläche: Ort, Musik, Stimmung, Nacht, Lampe, Regen und Ton nur noch im Atmosphäre-Menü (`airMenu`).
 - **v0.35.0** (2026-11-03) – Nutzerwunsch → App v1.18.0: Lampe von (−36, −15) nach (−31, 3), Ziel von (−9, 0, 8) auf (−3, 9, −3). Das Blatt steht fast senkrecht zur Kamera: Es wird nur hell, wenn die Lampe vor ihm steht. Der Schirm behält seine feste Drehung (0,65), auch wenn der Stab jetzt nach hinten zeigt; quer zum Stab sähe man von vorn in seine Unterseite. Symbol `lamp` neu: Gelenklampe, weil die Bankerlampe in 17 px wie ein Regenschirm wirkt.
 - **v0.34.0** (2026-11-03) – Nutzer-Feedback → App v1.17.0: v1.16.0 war zu zart („bewegt sich gefühlt gar nicht“). Jetzt Atmen dauerhaft (Einstellung `breathe`, Standard an, aus bei `calm`): Atemzug ~4,3 s (Neigen 0,0035 rad + Heben 0,22 cm), Treiben zur Seite 0,0045 rad, beim Tippen ×1,35, Stöße 0,012/0,022. Gemessen ~10–20 Grauwerte mittlere Bildabweichung gegenüber ~3 Rauschen. Wege skalieren mit dem Kameraabstand (Papieransicht). Nur die schwingende Feder hält die volle Bildrate; das ruhige Atmen läuft mit der gedrosselten. Kosten in Ruhe: Kontaktschatten werden jedes Bild neu berechnet (nicht im Akku-Modus, der hat keine).
@@ -207,7 +208,7 @@ Status hier in `plan.md` (Abschnitt 7). Bugfixes = PATCH, neue Features = MINOR.
 ## 8. Offene Punkte
 
 - **Automatische Grafikstufe** auf integrierter und schwacher Grafikkarte prüfen, dazu Lüfter und Akku.
-- **Ideen für mehr Nostalgie** (nicht entschieden): Radio mit Röhrenklang, Knistern und Sendersuche; Geräusche je Aussicht und tickende Wanduhr; goldene Stunde mit langen Sprossenschatten; Spuren des Schreibens (verblassendes Farbband, Kaffeerand, zerknüllte Blätter, herunterbrennende Kerze); persönliche Dinge (Fotos, Postkarte der Stadt, Taschenuhr, gestempelte Briefe); Filmlook.
+- **Ideen für mehr Nostalgie** (nicht entschieden): Geräusche je Aussicht und tickende Wanduhr; Spuren des Schreibens (verblassendes Farbband, Kaffeerand, zerknüllte Blätter, herunterbrennende Kerze); persönliche Dinge (Fotos, Postkarte der Stadt, Taschenuhr, gestempelte Briefe); Filmlook.
 - **Tiefe in der Aussicht:** Noch offen: Bildrate auf echter GPU, Nachtansicht und Verhalten in Bewegung nicht vollständig geprüft (Nutzer verzichtete vor v1.11.0 auf weitere Tests), 3D-Vordergrund.
 - **Kaffee-Link eintragen** (`src/config.ts`), vorher Anbieter wählen und Steuer-/Impressumsfrage klären.
 - **Echte Smartphones testen:** Bildschirmtastatur (Android/Gboard, iOS), Vollbild + Lock, Bildrate nachts.
@@ -215,12 +216,12 @@ Status hier in `plan.md` (Abschnitt 7). Bugfixes = PATCH, neue Features = MINOR.
 - Cozy-Ideen: Tag/Nacht nach Uhrzeit, Tippen auf den 3D-Tasten, verblassendes Farbband.
 - Test auf echten Geräten (Chrome, Firefox, Safari), Ton-Latenz, Performance auf schwächerer Hardware.
 - Ideen: Umgebungsgeräusche passend zur Aussicht (Wellen, Vögel, Grillen), weitere Aussichten, Musik-Varianten (Tonarten/Tempi).
-- Aus der Komfort-Liste noch offen: Tageszeit nach Uhrzeit und goldene Abendstunde, Kamera merken, Wiedergabeliste und Überblendung, Einschlaf-Timer, Geräusche passend zur Aussicht, Songs offline speichern, IndexedDB statt localStorage, Sichern und Öffnen als Datei, `pagehide`-Speichern, Wake Lock, Kerze als stille Uhr, Schreibimpuls, Feierabend-Geste.
+- Aus der Komfort-Liste noch offen: Tageszeit nach Uhrzeit, Kamera merken, Wiedergabeliste und Überblendung, Einschlaf-Timer, Geräusche passend zur Aussicht, Songs offline speichern, IndexedDB statt localStorage, Sichern und Öffnen als Datei, `pagehide`-Speichern, Wake Lock, Kerze als stille Uhr, Schreibimpuls, Feierabend-Geste.
 - Bundle-Größe (~720 kB JS, davon Three.js) – optional Code-Splitting.
 
 ---
 
 ## Nächster Schritt
 
-1. v1.19.0 auf schwächeren Rechnern und echten Smartphones testen, Feedback sammeln.
+1. v1.20.0 auf schwächeren Rechnern und echten Smartphones testen, Feedback sammeln.
 2. Nach jedem Release: Versionsnummer erhöhen, taggen, pushen → automatisches Deployment.

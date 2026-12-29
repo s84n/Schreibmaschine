@@ -77,7 +77,7 @@ const iconBtn = (name: IconName, title: string, cls = ''): HTMLButtonElement => 
   return b;
 };
 
-const MOOD_ICONS: Record<MoodId, IconName> = { rainnight: 'rain', sunday: 'coffee', kyoto: 'leaf', winter: 'snow', stars: 'stars', bosporus: 'waves', rio: 'waves', paris: 'coffee', udaipur: 'sun', elmina: 'waves', granada: 'sun', laboca: 'rain', andes: 'mountain', serengeti: 'sun', alps: 'mountain', nordic: 'snow', manhattan: 'city', dubai: 'moon' };
+const MOOD_ICONS: Record<MoodId, IconName> = { rainnight: 'rain', sunday: 'coffee', kyoto: 'leaf', winter: 'snow', stars: 'stars', bosporus: 'waves', rio: 'waves', paris: 'coffee', udaipur: 'sun', elmina: 'waves', granada: 'sunset', laboca: 'rain', andes: 'mountain', serengeti: 'sun', alps: 'mountain', nordic: 'snow', manhattan: 'city', dubai: 'moon' };
 
 /** Symbol in der Beschriftung am Mauszeiger. */
 const ROOM_ICONS: Record<RoomTargetId, IconName> = { candle: 'flame', lamp: 'lamp', window: 'window', stack: 'read', radio: 'music', mug: 'coffee' };
@@ -466,7 +466,9 @@ export class Overlay {
         chips.append(b);
       };
       // Leuchtend heißt überall „an“
-      chip('moon', t.night, s.time === 'night', { time: s.time === 'night' ? 'day' : 'night' });
+      chip('sun', t.day, s.time === 'day', { time: 'day' });
+      chip('sunset', t.golden, s.time === 'golden', { time: 'golden' });
+      chip('moon', t.night, s.time === 'night', { time: 'night' });
       chip('lamp', t.lampShort, s.lamp, { lamp: !s.lamp });
       chip('rain', t.rainShort, s.rain, { rain: !s.rain });
       chip(s.muted ? 'mute' : 'sound', t.soundShort, !s.muted, { muted: !s.muted });
@@ -500,7 +502,7 @@ export class Overlay {
     return (Object.keys(MOODS) as MoodId[]).map((id) => {
       const m = MOODS[id];
       const track = m.track ? trackTitle(m.track) : '';
-      return this.card(m.view, t.moodNames[id], track && `♪ ${track}`, id === active, () => this.update(m), m.time === 'night' ? 'night' : '');
+      return this.card(m.view, t.moodNames[id], track && `♪ ${track}`, id === active, () => this.update(m), m.time === 'day' ? '' : m.time);
     });
   }
 

@@ -10,12 +10,19 @@ import { Reflections } from './Reflections';
 import type { RoomTargetId } from './Targets';
 
 export type CameraView = 'machine' | 'paper';
-export type TimeOfDay = 'day' | 'night';
+export type TimeOfDay = 'day' | 'golden' | 'night';
 
 /** Tageslicht im Zimmer: gedämpft, hell ist vor allem die Aussicht selbst. */
 const LAMP = 1150;
 const RIM = 0.4;
 const HEMI = 0.16;
+/** Goldene Stunde: Vom Zimmerlicht bleibt weniger, damit die tiefe Sonne führt */
+const GOLD_ROOM = 0.5;
+/** Von den Wänden zurückgeworfenes Abendlicht färbt das ganze Zimmer */
+const GOLD_HEMI = 0.85;
+const HEMI_COLOR = new THREE.Color('#fff1dd');
+const RIM_COLOR = new THREE.Color('#9fb6ff');
+const GOLD_BOUNCE = new THREE.Color('#ff9a4e');
 
 /** Schneller als 60 Hz lohnt nur in der Stufe „Ultra“ und nur, wenn der Bildschirm es zeigt. */
 const MAX_HZ = 144;
@@ -25,11 +32,11 @@ const FPS_SAVER = { active: 30, idle: 15, longIdle: 12, background: 10, covered:
 /** So lange nach der letzten Eingabe gilt die Szene als aktiv bzw. noch nicht lange still (ms). */
 const ACTIVE_MS = 1500;
 /**
- * Atmende Kamera: Ein Atemzug alle gut 4 s hebt und neigt den Blick, dazu ein langsames Treiben zur
+ * Atmende Kamera: Ein Atemzug alle 6 s hebt und neigt den Blick kaum merklich, dazu ein langsames Treiben zur
  * Seite (Bogenmaß bzw. cm). Anschläge geben der Feder kleine Stöße. Beim Schreiben atmet sie etwas tiefer.
  */
-const BREATH = { pitch: 0.0035, lift: 0.22, dolly: 0.5, yaw: 0.0045, rate: 1.45 };
-const BREATH_TYPING = 1.35;
+const BREATH = { pitch: 0.0011, lift: 0.07, dolly: 0.18, yaw: 0.0018, rate: 1.05 };
+const BREATH_TYPING = 1.1;
 /** So schnell blendet das Atmen ein und aus (pro Sekunde) */
 const BREATH_FADE = 0.5;
 const SPRING = { stiffness: 55, damping: 9 };
@@ -89,6 +96,8 @@ export class Stage {
   private readonly rim: THREE.DirectionalLight;
   private readonly hemi: THREE.HemisphereLight;
   private night = 0;
+  /** Goldene Stunde: 0–1, schließt sich mit der Nacht aus */
+  private gold = 0;
   private nightTween?: TweenHandle;
   /** Anteil der Bildhöhe, der sichtbar bleibt (Tastatur-Fallback im Vollbild) */
   private heightFactor = 1;
@@ -444,31 +453,39 @@ export class Stage {
     this.schedulePrecompile();
   }
 
-  /** Tag/Nacht mit Überblendung (beim Start ohne). */
+  /** Tageszeit mit Überblendung (beim Start ohne). */
   setTime(time: TimeOfDay, animate = true): void {
     const to = time === 'night' ? 1 : 0;
+    const toGold = time === 'golden' ? 1 : 0;
     this.nightTween?.cancel();
     if (!animate) {
-      this.applyNight(to);
+      this.applyTime(to, toGold);
       return;
     }
     const from = this.night;
+    const fromGold = this.gold;
     this.nightTween = animator.add({
       duration: 2.4,
       ease: ease.inOutCubic,
-      onUpdate: (t) => this.applyNight(from + (to - from) * t),
+      onUpdate: (t) => this.applyTime(from + (to - from) * t, fromGold + (toGold - fromGold) * t),
     });
   }
 
-  private applyNight(n: number): void {
+  private applyTime(n: number, g: number): void {
     const wasNight = this.night > 0.5;
+    const sunMoved = this.gold !== g;
     this.night = n;
-    this.lamp.intensity = LAMP * (1 - n);
+    this.gold = g;
+    const room = 1 - (1 - GOLD_ROOM) * g;
+    this.lamp.intensity = LAMP * (1 - n) * room;
     // Was kaum noch beiträgt, kostet sonst weiter in jedem Pixel
     this.lamp.visible = this.rim.visible = n < 0.999;
-    this.rim.intensity = RIM + (0.06 - RIM) * n;
-    this.hemi.intensity = HEMI + (0.075 - HEMI) * n;
-    this.room.setNight(n);
+    this.rim.intensity = (RIM + (0.06 - RIM) * n) * room;
+    this.rim.color.copy(RIM_COLOR).lerp(GOLD_BOUNCE, g);
+    this.hemi.color.copy(HEMI_COLOR).lerp(GOLD_BOUNCE, g);
+    this.hemi.intensity = HEMI + (0.075 - HEMI) * n + (GOLD_HEMI - HEMI) * g;
+    this.room.setTime(n, g);
+    if (sunMoved) this.shadowDirty = true;
     if (wasNight !== n > 0.5) this.syncShadows();
   }
 

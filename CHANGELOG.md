@@ -2,6 +2,17 @@
 
 Alle Versionen folgen [SemVer](https://semver.org/lang/de/) (`MAJOR.MINOR.PATCH`).
 
+## [1.20.0] – 2026-12-30
+
+### Hinzugefügt
+- **Abendsonne:** Neben Tag und Nacht gibt es jetzt die goldene Stunde. Die Sonne steht tief, die Fenstersprossen werfen lange Schatten über den Tisch, Himmel, Lichtstrahlen und Staub leuchten warm. Zu finden im Atmosphäre-Menü, die Stimmung „Abend in Granada“ nutzt sie schon.
+
+### Geändert
+- **Neue Kaffeetasse:** Porzellan mit grünem Band, Goldrand, Untertasse und Löffel statt des modernen Bechers.
+- **Neue Kerze:** ein Kammerleuchter aus Messing mit Fingerring, darin eine schlanke Kerze mit verlaufenem Wachs und natürlicherer Flamme.
+- **Aufgeräumter Schreibtisch:** Das Radio steht frei rechts auf dem Tisch statt auf den Büchern, die Bücher liegen links bei den Stiften, die Kerze steht dazwischen im Blick.
+- **Ruhigere Kamera:** Sie atmet nur noch etwa ein Drittel so stark und langsamer.
+
 ## [1.19.0] – 2026-12-30
 
 ### Hinzugefügt

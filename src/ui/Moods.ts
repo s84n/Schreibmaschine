@@ -21,7 +21,7 @@ export const MOODS: Record<MoodId, MoodPatch> = {
   manhattan: { view: 'newyork', time: 'day', rain: false, lamp: true, track: 'SchreibMaschine - America' },
   udaipur: { view: 'udaipur', time: 'day', rain: false, lamp: false, track: 'Schreibmaschine - India' },
   elmina: { view: 'elmina', time: 'day', rain: false, lamp: false, track: 'Schreibmaschine - Kora Westafrica' },
-  granada: { view: 'granada', time: 'day', rain: false, lamp: true, track: 'Schreibmaschine - Flamenco' },
+  granada: { view: 'granada', time: 'golden', rain: false, lamp: true, track: 'Schreibmaschine - Flamenco' },
   laboca: { view: 'buenosaires', time: 'day', rain: true, lamp: true, track: 'Schreibmaschine - Tango Argentinia' },
   andes: { view: 'machupicchu', time: 'day', rain: false, lamp: false, track: 'Schreibmaschine - Andes' },
   serengeti: { view: 'serengeti', time: 'day', rain: false, lamp: true, track: 'Schreibmaschine - Ethio Jazz Eastafrica' },

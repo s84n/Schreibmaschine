@@ -198,7 +198,7 @@ body {
 .chips {
   flex: none;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   margin-bottom: 8px;
 }
@@ -269,6 +269,11 @@ body {
   margin-bottom: 4px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.05);
+}
+
+/* Zur goldenen Stunde liegt warmes Licht über dem Ort */
+.view-card.golden img {
+  filter: sepia(0.55) saturate(1.7) hue-rotate(-12deg) brightness(0.95);
 }
 
 /* Nächtliche Stimmungen zeigen ihren Ort in der Dunkelheit */

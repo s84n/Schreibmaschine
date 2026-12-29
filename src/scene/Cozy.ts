@@ -35,20 +35,54 @@ const FLAME_FRAG = /* glsl */ `
   void main() {
     float y = vUv.y;
     float x = (vUv.x - 0.5) * 2.0;
-    x += (sin(uTime * 7.0) * 0.07 + sin(uTime * 13.0 + 1.5) * 0.05) * y * y * 2.0;
-    float w = 0.62 * pow(max(y, 0.0), 0.5) * pow(max(1.0 - y, 0.0), 0.75) * 1.7;
+    // Die Spitze tanzt, am Docht steht die Flamme still
+    x += (sin(uTime * 5.3) * 0.09 + sin(uTime * 11.7 + 1.5) * 0.05) * y * y * 1.6;
+    // Tropfenform: unten rund, nach oben lang ausgezogen
+    float w = 0.78 * smoothstep(0.0, 0.24, y) * pow(max(1.0 - y, 0.0), 0.8) * (1.0 + 0.5 * y);
     float d = abs(x) / max(w, 0.001);
-    float body = smoothstep(1.0, 0.25, d) * smoothstep(0.0, 0.05, y);
-    vec3 edge = vec3(1.0, 0.36, 0.06);
-    vec3 core = vec3(1.0, 0.86, 0.55);
-    vec3 col = mix(edge, core, smoothstep(0.85, 0.15, d) * smoothstep(0.98, 0.45, y));
-    col = mix(vec3(0.16, 0.26, 0.9), col, smoothstep(0.03, 0.26, y));
+    float body = smoothstep(1.0, 0.45, d) * smoothstep(0.0, 0.1, y);
+    vec3 col = mix(vec3(1.0, 0.42, 0.08), vec3(1.0, 0.84, 0.5), smoothstep(0.95, 0.3, d) * smoothstep(1.0, 0.55, y));
+    // Am Docht durchsichtig und dunkler, darunter ein blauer Saum
+    float wick = smoothstep(0.34, 0.1, y) * smoothstep(0.7, 0.0, d);
+    body *= 1.0 - 0.6 * wick;
+    col = mix(vec3(0.14, 0.24, 0.8), col, smoothstep(0.05, 0.2, y));
     gl_FragColor = vec4(col * body * uPower, body);
     #include <colorspace_fragment>
   }
 `;
 
-/** Brennende Kerze im Messinghalter. Ursprung = Tischplatte. */
+const CANDLE = { bottom: 4.2, height: 9.6, radius: 1.12 };
+
+/** Schlanke Kerze aus einem Stück: Der Rand ist ungleich geschmolzen, Wachs läuft in Nasen herab. */
+function waxGeometry(seed: number): THREE.BufferGeometry {
+  const r = rng(seed);
+  const { height: H, radius: R } = CANDLE;
+  const drips = Array.from({ length: 9 }, () => ({ a: r() * Math.PI * 2, len: 0.8 + r() ** 2 * 5.5, w: 0.13 + r() * 0.12, h: 0.12 + r() * 0.14 }));
+  const geo = new THREE.CylinderGeometry(R * 0.94, R, H, 72, 72, true);
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const a = Math.atan2(pos.getX(i), pos.getZ(i));
+    const y = pos.getY(i);
+    const down = H / 2 - y;
+    let out = 0;
+    for (const d of drips) {
+      const da = Math.abs(((a - d.a + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+      // Nach unten schmaler, am Ende ein dicker Tropfen
+      const bulb = Math.exp(-(((down - d.len) / 0.3) ** 2));
+      const run = THREE.MathUtils.smoothstep(d.len + 0.35 - down, 0, 0.35);
+      out = Math.max(out, d.h * (run * 0.75 + bulb * 0.6) * Math.exp(-((da / (d.w * (1 + bulb * 0.35))) ** 2)));
+    }
+    // Die Schulter ist weich gerundet
+    const round = down < 0.35 ? 0.16 * (1 - down / 0.35) ** 2 : 0;
+    const rad = Math.hypot(pos.getX(i), pos.getZ(i)) + out - round;
+    const rim = THREE.MathUtils.smoothstep(y, H / 2 - 1.2, H / 2) * (0.16 * Math.sin(a + 0.6) + 0.07 * Math.sin(a * 3 + 1));
+    pos.setXYZ(i, Math.sin(a) * rad, y + rim, Math.cos(a) * rad);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Kerze im Kammerleuchter: Messingteller mit Fingerring, gedrechselter Schaft, Tropfkranz. Ursprung = Tischplatte. */
 export class Candle {
   readonly group = new THREE.Group();
   readonly light = new THREE.PointLight('#ffb066', 0, 170, 1.6);
@@ -67,14 +101,22 @@ export class Candle {
 
   constructor() {
     const brass = new THREE.MeshStandardMaterial({ color: '#b08a45', metalness: 1, roughness: 0.32 });
-    const dish = new THREE.Mesh(
-      new THREE.LatheGeometry(
-        [[0, 0], [4.6, 0], [5.2, 0.5], [5.3, 1.0], [4.9, 0.9], [1.9, 0.6], [1.75, 2.0], [1.5, 2.0], [1.45, 0.8], [0, 0.8]].map(([x, y]) => new THREE.Vector2(x, y)),
-        40,
-      ),
-      brass,
-    );
-    this.group.add(dish);
+    const turned = (pts: number[][]) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), 56), brass);
+    // Teller mit gerolltem Rand
+    this.group.add(turned([[0, 0], [4.5, 0], [5.0, 0.25], [5.35, 0.85], [5.45, 1.05], [5.38, 1.2], [5.22, 1.16], [5.05, 0.9], [4.5, 0.42], [1.7, 0.38], [1.5, 0.5]]));
+    // Schaft mit Wulst und Kehle, darauf Tropfkranz und Tülle
+    this.group.add(turned([[1.5, 0.45], [1.3, 0.75], [0.72, 1.05], [0.6, 1.35], [0.95, 1.7], [1.05, 1.95], [0.95, 2.2], [0.6, 2.5], [0.62, 2.8], [1.0, 3.1], [1.9, 3.3], [2.25, 3.5], [2.28, 3.62], [2.15, 3.62], [1.5, 3.5], [1.32, 3.6], [1.3, 4.7], [1.42, 4.82], [1.4, 4.95], [1.18, 4.95], [1.16, 4.3], [0, 4.3]]));
+    // Fingerring seitlich am Teller, mit Daumenplatte
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.2, 12, 40), brass);
+    loop.position.set(6.3, 1.75, 0);
+    const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.75, 20, 12), brass);
+    thumb.scale.set(1.25, 0.18, 0.8);
+    thumb.position.set(5.95, 2.95, 0);
+    thumb.rotation.z = 0.12;
+    const grip = new THREE.Group();
+    grip.add(loop, thumb);
+    grip.rotation.y = -0.75;
+    this.group.add(grip);
 
     // Wachs: Verlauf nach oben als Emissive – das Licht scheint durch die Kerze
     const c = document.createElement('canvas');
@@ -90,33 +132,25 @@ export class Candle {
     const emissiveMap = new THREE.CanvasTexture(c);
     emissiveMap.colorSpace = THREE.SRGBColorSpace;
     this.wax = new THREE.MeshPhysicalMaterial({ color: '#f2e6cf', roughness: 0.55, sheen: 0.4, emissive: '#ffffff', emissiveMap, emissiveIntensity: 0 });
-    const H = 9;
-    const candle = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.5, H, 32), this.wax);
-    candle.position.y = 2 + H / 2 - 1.2;
+    const { bottom, height: H, radius: R } = CANDLE;
+    const candle = new THREE.Mesh(waxGeometry(77), this.wax);
+    candle.position.y = bottom + H / 2;
+    // Die Naht der Mantelfläche zeigt zum Fenster
+    candle.rotation.y = Math.PI;
     this.group.add(candle);
-    const top = 2 + H - 1.2;
+    const top = bottom + H;
 
-    // Mulde und Wachstropfen
-    const pool = new THREE.Mesh(new THREE.CircleGeometry(1.1, 24), new THREE.MeshPhysicalMaterial({ color: '#ffe3b0', roughness: 0.1, clearcoat: 1 }));
+    // Mulde mit flüssigem Wachs
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(R * 0.95, 32), new THREE.MeshPhysicalMaterial({ color: '#f6dcae', roughness: 0.12, clearcoat: 1 }));
     pool.rotation.x = -Math.PI / 2;
-    pool.position.y = top + 0.01;
+    pool.position.y = top - 0.24;
     this.group.add(pool);
-    const r = rng(77);
-    for (let i = 0; i < 6; i++) {
-      const a = r() * Math.PI * 2;
-      const len = 0.8 + r() * 3.2;
-      const drip = new THREE.Mesh(new THREE.CapsuleGeometry(0.17 + r() * 0.08, len, 4, 8), this.wax);
-      drip.position.set(Math.cos(a) * 1.46, top - len / 2 - 0.2, Math.sin(a) * 1.46);
-      this.group.add(drip);
-    }
-    const wick = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.9, 8), new THREE.MeshStandardMaterial({ color: '#191411', roughness: 1 }));
-    wick.position.y = top + 0.4;
-    wick.rotation.z = 0.12;
-    this.group.add(wick);
+    const bend = new THREE.CatmullRomCurve3([new THREE.Vector3(0, top - 0.3, 0), new THREE.Vector3(0.02, top + 0.25, 0), new THREE.Vector3(0.16, top + 0.62, 0.03)]);
+    this.group.add(new THREE.Mesh(new THREE.TubeGeometry(bend, 10, 0.065, 8), new THREE.MeshStandardMaterial({ color: '#191411', roughness: 1 })));
     shadowed(this.group);
 
     this.flame = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.7, 4.2),
+      new THREE.PlaneGeometry(1.5, 3.9),
       new THREE.ShaderMaterial({
         uniforms: this.uniforms,
         vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -127,7 +161,7 @@ export class Candle {
         side: THREE.DoubleSide,
       }),
     );
-    this.flame.position.y = top + 2.05;
+    this.flame.position.y = top + 2.0;
     this.flame.castShadow = false;
     this.flame.visible = false;
 
@@ -184,7 +218,7 @@ export class Candle {
       // Dünner Faden, der sich nach oben kräuselt und auffächert
       p.s.position.x = Math.sin(f * 8 + this.smokeAge * 1.5) * f * 1.5;
       p.s.position.z = Math.cos(f * 6 + this.smokeAge) * f * 0.7;
-      p.s.position.y = 10.4 + f * 15;
+      p.s.position.y = CANDLE.bottom + CANDLE.height + 0.6 + f * 15;
       p.s.scale.setScalar(0.55 + f * 2.6);
       (p.s.material as THREE.SpriteMaterial).opacity = strength * (1 - f) ** 1.2 * Math.min(1, f * 12);
     }
@@ -723,6 +757,7 @@ export class Dust {
     uTime: { value: 0 },
     uDay: { value: 1 },
     uNight: { value: 0 },
+    uGold: { value: 0 },
     uCandle: { value: new THREE.Vector3() },
     uScale: { value: 1 },
   };
@@ -748,7 +783,7 @@ export class Dust {
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         vertexShader: /* glsl */ `
-          uniform float uTime, uDay, uNight, uScale;
+          uniform float uTime, uDay, uNight, uGold, uScale;
           uniform vec3 uCandle;
           attribute float seed;
           varying vec3 vColor;
@@ -764,7 +799,7 @@ export class Dust {
             float d = distance(p, uCandle);
             float night = smoothstep(46.0, 6.0, d) * uNight * 1.3;
             float twinkle = 0.65 + 0.35 * sin(uTime * (0.6 + seed) + s);
-            vColor = (vec3(1.0, 0.95, 0.85) * day + vec3(1.0, 0.62, 0.3) * night) * twinkle;
+            vColor = (mix(vec3(1.0, 0.95, 0.85), vec3(1.0, 0.68, 0.32), uGold) * day + vec3(1.0, 0.62, 0.3) * night) * twinkle;
             vec4 mv = modelViewMatrix * vec4(p, 1.0);
             gl_PointSize = max(1.2, (0.07 + seed * 0.09) * uScale / -mv.z);
             gl_Position = projectionMatrix * mv;
@@ -783,8 +818,9 @@ export class Dust {
     this.points.frustumCulled = false;
   }
 
-  /** day/night: 0–1, Stärke von Fensterlicht bzw. Kerzenschein. */
-  setLight(day: number, night: number): void {
+  /** Stärke von Fensterlicht und Kerzenschein; `gold` färbt das Fensterlicht zur Abendsonne. */
+  setLight(day: number, night: number, gold: number): void {
+    this.uniforms.uGold.value = gold;
     this.uniforms.uDay.value = day;
     this.uniforms.uNight.value = night;
   }
@@ -796,10 +832,16 @@ export class Dust {
   }
 }
 
+const SHAFT_DOWN = new THREE.Vector3(0, -1, 0);
+const SHAFT_DAY = new THREE.Vector3(0.25, -0.5, 0.8);
+const SHAFT_GOLD = new THREE.Vector3(0.38, -0.36, 0.8);
+
 /** Lichtstrahlen, die durch die Fensterscheiben schräg in den Raum fallen. */
 export class LightShafts {
   readonly group = new THREE.Group();
-  private readonly uniforms = { uTime: { value: 0 }, uPower: { value: 1 } };
+  private readonly uniforms = { uTime: { value: 0 }, uPower: { value: 1 }, uGold: { value: 0 } };
+  private readonly beams: THREE.Group[] = [];
+  private readonly dir = new THREE.Vector3();
 
   constructor(panes: [number, number][], z: number) {
     const material = new THREE.ShaderMaterial({
@@ -810,7 +852,7 @@ export class LightShafts {
       blending: THREE.AdditiveBlending,
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
       fragmentShader: /* glsl */ `
-        uniform float uTime, uPower;
+        uniform float uTime, uPower, uGold;
         varying vec2 vUv;
         void main() {
           float edge = smoothstep(0.0, 0.3, vUv.x) * smoothstep(1.0, 0.7, vUv.x);
@@ -818,7 +860,7 @@ export class LightShafts {
           float along = smoothstep(0.0, 0.55, vUv.y) * smoothstep(1.0, 0.92, vUv.y);
           float drift = 0.82 + 0.18 * sin(vUv.x * 9.0 + uTime * 0.25) * sin(vUv.y * 5.0 - uTime * 0.17);
           float a = edge * along * drift * 0.24 * uPower;
-          gl_FragColor = vec4(vec3(1.0, 0.93, 0.78) * a, a);
+          gl_FragColor = vec4(mix(vec3(1.0, 0.93, 0.78), vec3(1.0, 0.58, 0.24), uGold) * a, a);
           #include <colorspace_fragment>
         }
       `,
@@ -827,13 +869,10 @@ export class LightShafts {
     const WIDTH = 15;
     const geo = new THREE.PlaneGeometry(WIDTH, LENGTH);
     geo.translate(0, -LENGTH / 2, 0);
-    // Richtung: vom Fenster nach vorn unten, passend zum Fensterlicht
-    const dir = new THREE.Vector3(0.25, -0.5, 0.8).normalize();
-    const down = new THREE.Vector3(0, -1, 0);
     for (const [x, y] of panes) {
       const beam = new THREE.Group();
       beam.position.set(x, y, z);
-      beam.quaternion.setFromUnitVectors(down, dir);
+      this.beams.push(beam);
       // Zwei gekreuzte Flächen wirken aus jedem Blickwinkel wie ein Volumen
       for (const a of [0.5, -0.9]) {
         const m = new THREE.Mesh(geo, material);
@@ -842,6 +881,14 @@ export class LightShafts {
       }
       this.group.add(beam);
     }
+    this.setGold(0);
+  }
+
+  /** Die Strahlen fallen passend zum Fensterlicht: am Tag steil, zur goldenen Stunde flach und warm. */
+  setGold(g: number): void {
+    this.uniforms.uGold.value = g;
+    this.dir.lerpVectors(SHAFT_DAY, SHAFT_GOLD, g).normalize();
+    for (const b of this.beams) b.quaternion.setFromUnitVectors(SHAFT_DOWN, this.dir);
   }
 
   setPower(p: number): void {

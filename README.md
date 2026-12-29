@@ -12,6 +12,8 @@ und eine Maschine, die auf jeden Anschlag antwortet: Die Taste sinkt ein, der Ty
 der Wagen rückt weiter. Kein Buchstabe sieht aus wie der andere, und die Geräusche stammen von echten
 Schreibmaschinen.
 
+![Abend in Granada: Die tiefe Sonne wirft lange Schatten der Fenstersprossen über den Schreibtisch](docs/screenshot-golden.jpg)
+
 | | |
 |---|---|
 | ![Herbst in Kyoto: roter Ahornwald hinter einem runden Fenster](docs/screenshot-kyoto.jpg) | ![Winterabend am Bergsee: Schnee fällt vor dem Fenster](docs/screenshot-winter.jpg) |
@@ -28,7 +30,7 @@ Schreibmaschinen.
 
 **Atmosphäre**
 - 18 Aussichten von den Alpen bis Machu Picchu, mit ziehenden Wolken, Wellen, Vögeln, Schnee oder Glühwürmchen.
-- Tag und Nacht, Regen, Lampe und Kerze, dazu 14 eigene Songs.
+- Tag, Abendsonne und Nacht, Regen, Lampe und Kerze, dazu 14 eigene Songs.
 - 18 fertige Stimmungen stellen Ort, Licht, Wetter und Musik mit einem Klick zusammen.
 - Kerze, Lampe, Fenster, Radio und Papierstapel lassen sich im Zimmer direkt anklicken.
 
