@@ -2,7 +2,7 @@
 
 > Zentrale Quelle für alle Planungsdetails. Jede Planänderung wird hier festgehalten (mit Versionsnummer).
 
-**Aktuelle Planversion:** v0.16.0 (2026-11-01) · **Aktuelle App-Version:** v0.22.0
+**Aktuelle Planversion:** v0.36.0 (2026-12-30) · **Aktuelle App-Version:** v1.19.0
 
 ---
 
@@ -74,6 +74,8 @@ schreibmaschine/
 │   ├── scene/
 │   │   ├── Scene.ts         # Renderer, Kamera, Licht, OrbitControls (begrenzt)
 │   │   ├── PostFX.ts        # postprocessing-Pipeline
+│   │   ├── Quality.ts       # Grafikstufen und Messung der Grafikkarte
+│   │   ├── Reflections.ts   # Spiegelungen des Zimmers auf dem Metall
 │   │   ├── Environment.ts   # RoomEnvironment-Reflexionen, Lampe, Gegenlicht
 │   │   ├── Room.ts          # Tisch, Raumhülle, Fenster, Aussicht (Kugel), Fensterlicht
 │   │   ├── Decor.ts         # Regale, Efeutute, Bücher, Bild, Tasse (prozedural)
@@ -165,6 +167,7 @@ Status hier in `plan.md` (Abschnitt 7). Bugfixes = PATCH, neue Features = MINOR.
 
 - **v0.0.1** (2026-10-29) – Initialplanung, Grundsatzentscheidungen getroffen (Abschnitt 2).
 - **v0.1.0** (2026-10-29) – Offene Punkte entschieden: Sounds von Wikimedia Commons (CC BY/CC0), Schrift Special Elite, vorerst lokal ohne GitHub. Papier-/Tinten-Optik über Canvas-Textur statt GLSL. App-Stand **v0.8.0** umgesetzt (Roadmap v0.1–v0.8 + PWA-Grundgerüst). Zusätzlich umgesetzt: Rücktaste mit Überschreiben, Tabulator, Feststelltaste, Text-Export, Gehäusefarben.
+- **v0.36.0** (2026-12-30) – Kritische Prüfung, alle drei Pakete umgesetzt → App v1.19.0. Stufen in `Quality.ts` (`TIERS`); „Automatisch“ misst mit einem künstlichen Shader statt mit der Szene, weil die Szene beim Kaltstart das Übersetzen mitmaß und zu niedrig einstufte. Das Ergebnis gilt 14 Tage. `REF_COST` stammt nur von einer RTX 4080, schwächere Karten sind hochgerechnet. Bei Überlast fällt erst die Stufe (nach drei langsamen Messfenstern), dann die Auflösung; von Hand gewählte Stufen ändern nur die Auflösung. Tiefenschärfe nur in die Ferne. Lampenschatten ohne `normalBias`: Die Normalen des Papiers zeigen vorn und am Blattende entgegengesetzt, eine Seite läge sonst im eigenen Schatten. Vorschaubilder nach `views/preview/` verschoben, weil der Service Worker die alten Pfade dauerhaft vorhält. Oberfläche: Ort, Musik, Stimmung, Nacht, Lampe, Regen und Ton nur noch im Atmosphäre-Menü (`airMenu`).
 - **v0.35.0** (2026-11-03) – Nutzerwunsch → App v1.18.0: Lampe von (−36, −15) nach (−31, 3), Ziel von (−9, 0, 8) auf (−3, 9, −3). Das Blatt steht fast senkrecht zur Kamera: Es wird nur hell, wenn die Lampe vor ihm steht. Der Schirm behält seine feste Drehung (0,65), auch wenn der Stab jetzt nach hinten zeigt; quer zum Stab sähe man von vorn in seine Unterseite. Symbol `lamp` neu: Gelenklampe, weil die Bankerlampe in 17 px wie ein Regenschirm wirkt.
 - **v0.34.0** (2026-11-03) – Nutzer-Feedback → App v1.17.0: v1.16.0 war zu zart („bewegt sich gefühlt gar nicht“). Jetzt Atmen dauerhaft (Einstellung `breathe`, Standard an, aus bei `calm`): Atemzug ~4,3 s (Neigen 0,0035 rad + Heben 0,22 cm), Treiben zur Seite 0,0045 rad, beim Tippen ×1,35, Stöße 0,012/0,022. Gemessen ~10–20 Grauwerte mittlere Bildabweichung gegenüber ~3 Rauschen. Wege skalieren mit dem Kameraabstand (Papieransicht). Nur die schwingende Feder hält die volle Bildrate; das ruhige Atmen läuft mit der gedrosselten. Kosten in Ruhe: Kontaktschatten werden jedes Bild neu berechnet (nicht im Akku-Modus, der hat keine).
 - **v0.33.0** (2026-11-03) – Nutzerwunsch → App v1.16.0: Handkamera beim Tippen in `Stage` (`nudge`, `updateSway`). Feder für Stöße plus Atmen aus zwei ungleichen Sinuswellen, Hüllkurve klingt 5 s nach dem letzten Anschlag aus. Der Versatz liegt nur während des Renderns auf der Kamera und wird danach zurückgenommen, sonst hielte OrbitControls ihn für eine Mausbewegung und poke() hielte die volle Bildrate. Neues Typewriter-Ereignis `return`. Ausschlag etwa 2–4 px; aus bei „Ruhige Bewegung“. Im Stillstand keine Bewegung, damit Bildrate und Kontaktschatten ruhen.
@@ -203,6 +206,8 @@ Status hier in `plan.md` (Abschnitt 7). Bugfixes = PATCH, neue Features = MINOR.
 
 ## 8. Offene Punkte
 
+- **Automatische Grafikstufe** auf integrierter und schwacher Grafikkarte prüfen, dazu Lüfter und Akku.
+- **Ideen für mehr Nostalgie** (nicht entschieden): Radio mit Röhrenklang, Knistern und Sendersuche; Geräusche je Aussicht und tickende Wanduhr; goldene Stunde mit langen Sprossenschatten; Spuren des Schreibens (verblassendes Farbband, Kaffeerand, zerknüllte Blätter, herunterbrennende Kerze); persönliche Dinge (Fotos, Postkarte der Stadt, Taschenuhr, gestempelte Briefe); Filmlook.
 - **Tiefe in der Aussicht:** Noch offen: Bildrate auf echter GPU, Nachtansicht und Verhalten in Bewegung nicht vollständig geprüft (Nutzer verzichtete vor v1.11.0 auf weitere Tests), 3D-Vordergrund.
 - **Kaffee-Link eintragen** (`src/config.ts`), vorher Anbieter wählen und Steuer-/Impressumsfrage klären.
 - **Echte Smartphones testen:** Bildschirmtastatur (Android/Gboard, iOS), Vollbild + Lock, Bildrate nachts.
@@ -217,5 +222,5 @@ Status hier in `plan.md` (Abschnitt 7). Bugfixes = PATCH, neue Features = MINOR.
 
 ## Nächster Schritt
 
-1. v1.11.0 auf echter GPU (Lüfter, Bildrate) und echten Smartphones testen, Feedback sammeln.
+1. v1.19.0 auf schwächeren Rechnern und echten Smartphones testen, Feedback sammeln.
 2. Nach jedem Release: Versionsnummer erhöhen, taggen, pushen → automatisches Deployment.

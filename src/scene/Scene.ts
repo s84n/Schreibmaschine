@@ -5,9 +5,10 @@ import { PRINT_POINT } from '../typewriter/dims';
 import { buildEnvironment } from './Environment';
 import { Room } from './Room';
 import { PostFX } from './PostFX';
+import { benchmark, forgetMeasured, loadMeasured, suggest, QUALITIES, saveMeasured, TIERS, type Quality, type QualityChoice, type Tier } from './Quality';
+import { Reflections } from './Reflections';
 import type { RoomTargetId } from './Targets';
 
-export type Quality = 'high' | 'low';
 export type CameraView = 'machine' | 'paper';
 export type TimeOfDay = 'day' | 'night';
 
@@ -16,6 +17,8 @@ const LAMP = 1150;
 const RIM = 0.4;
 const HEMI = 0.16;
 
+/** Schneller als 60 Hz lohnt nur in der Stufe „Ultra“ und nur, wenn der Bildschirm es zeigt. */
+const MAX_HZ = 144;
 /** Bildraten: voll, solange etwas passiert, sonst reicht weniger für Kerze und Regen. */
 const FPS = { active: 60, idle: 30, longIdle: 20, background: 15, covered: 5 };
 const FPS_SAVER = { active: 30, idle: 15, longIdle: 12, background: 10, covered: 5 };
@@ -34,19 +37,23 @@ const KICK = { key: 0.012, return: 0.022 };
 /** Nach dem letzten Anschlag so lange tiefer atmen */
 const TYPING_BREATH_S = 6;
 const IDLE_MS = 30000;
-/** Selbsthilfe bei schwacher Grafik: Stufen der Auflösung, danach Grafik „niedrig“. */
+/**
+ * Selbsthilfe bei schwacher Grafik: Bei „Auto“ gehen zuerst die teuren Effekte (bis „Mittel“), erst
+ * danach sinkt die Auflösung und zuletzt die Stufe auf „Niedrig“. Schrift soll möglichst scharf bleiben.
+ */
 const SCALE_STEPS = [1, 0.85, 0.7, 0.6];
-/** Über diesem Schnitt sinkt die Auflösung, darunter steigt sie wieder, über HOPELESS die Grafikstufe. */
+/** Über diesem Schnitt wird gespart, darunter steigt die Auflösung wieder. */
 const SLOW_FRAME_MS = 21;
 const FAST_FRAME_MS = 18;
-const HOPELESS_FRAME_MS = 36;
 const SLOW_SAMPLES = 90;
+/** So viele langsame Messfenster in Folge, bevor eine Grafikstufe fällt: Ein kurzer Hänger genügt nicht. */
+const SLOW_WINDOWS = 3;
 /** So viele schnelle Messfenster in Folge, bevor die Auflösung probeweise wieder steigt. */
 const FAST_WINDOWS = 8;
-/** Mehr Pixel lohnen sich nicht: 4K wird mit rund 3200 × 1800 berechnet und hochskaliert. */
-const MAX_PIXELS = 5_800_000;
+/** Nach einem Stufenwechsel entstehen Shader neu: So lange zählt die Bildzeit nicht (ms). */
+const SETTLE_MS = 3000;
 /** Mindestabstand der Schattenkarten in ms: Die Kerze flackert, tagsüber bewegt sich nur die Maschine. */
-const SHADOW_MS = { day: 33, nightMoving: 50, nightStill: 125 };
+const SHADOW_MS = { nightMoving: 50, nightStill: 125 };
 const WARMUP_MS = 6000;
 
 const CAMERAS: Record<CameraView, { pos: THREE.Vector3; target: THREE.Vector3 }> = {
@@ -63,6 +70,18 @@ export class Stage {
   private post?: PostFX;
   private ao = true;
   private quality: Quality;
+  private tier: Tier;
+  /** „Auto“: Die Stufe wurde gemessen und darf bei Überlast sinken */
+  private auto: boolean;
+  /** Erst wenn die Aussicht da und die Stufe bestimmt ist, läuft die Schleife */
+  private live = false;
+  private settleUntil = 0;
+  private reflections?: Reflections;
+  private compileRun = 0;
+  /** Bildwiederholrate des Bildschirms, laufend gemessen */
+  private hz = 60;
+  private lastTick = 0;
+  private ticks: number[] = [];
   /** Mit Nachbearbeitung wäre die Kantenglättung des Canvas doppelte Arbeit. */
   private readonly nativeAA: boolean;
   private last = performance.now();
@@ -95,9 +114,8 @@ export class Stage {
   private fpsFrames = 0;
   private fpsExpected = 0;
   private fpsSince = performance.now();
-  /** Grafik wurde automatisch gesenkt, weil der Rechner nicht hinterherkam. */
-  onQualityDrop?: () => void;
-  private readonly startedAt = performance.now();
+  /** Die tatsächliche Grafikstufe hat gewechselt; `dropped`: weil der Rechner nicht hinterherkam. */
+  onQuality?: (q: Quality, dropped: boolean) => void;
   private lastActivity = performance.now();
   private nextFrame = 0;
   private saver = false;
@@ -116,6 +134,7 @@ export class Stage {
   private paperZoom = 1;
   private scaleStep = 0;
   private fastWindows = 0;
+  private slowWindows = 0;
   /** Eine höhere Auflösung wurde probiert und war zu viel: nicht noch einmal versuchen. */
   private scaleLocked = false;
   private triedUp = false;
@@ -126,13 +145,15 @@ export class Stage {
   private readonly lastCamQuat = new THREE.Quaternion();
   private slowSum = 0;
   private slowCount = 0;
-  /** Wer nach einem automatischen Senken wieder „hoch“ wählt, entscheidet selbst. */
-  private adaptive = true;
   readonly room: Room;
   private readonly focus = PRINT_POINT.clone();
 
-  constructor(container: HTMLElement, private readonly onFrame: (dt: number) => void, initialQuality: Quality) {
+  constructor(container: HTMLElement, private readonly onFrame: (dt: number) => void, choice: QualityChoice, private readonly phone: boolean) {
+    this.auto = choice === 'auto';
+    // Smartphones bekommen ohne Messung die sparsame Stufe: Sie würden unter Volllast nur heiß
+    const initialQuality: Quality = choice !== 'auto' ? choice : phone ? 'low' : 'high';
     this.quality = initialQuality;
+    this.tier = TIERS[initialQuality];
     this.nativeAA = initialQuality === 'low';
     this.renderer = new THREE.WebGLRenderer({ antialias: this.nativeAA, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     this.renderer.shadowMap.enabled = true;
@@ -156,11 +177,12 @@ export class Stage {
     this.controls.screenSpacePanning = true;
 
     ({ lamp: this.lamp, rim: this.rim, hemi: this.hemi } = buildEnvironment(this.scene, this.renderer));
-    // Die 4K-Maserung nur dort, wo auch die Grafikstufe „hoch“ läuft
-    this.room = new Room(this.scene, this.renderer.capabilities.getMaxAnisotropy(), initialQuality === 'high' && this.renderer.capabilities.maxTextureSize >= 4096);
+    this.room = new Room(this.scene, this.renderer.capabilities.getMaxAnisotropy(), !phone);
     this.room.onShadowsChanged = () => (this.shadowDirty = true);
+    this.room.onLookChanged = () => this.reflections?.touch();
     this.scene.add(this.room.group);
-    this.setQuality(initialQuality);
+    // Ohne frühere Messung mit den kleinen Bildern anfangen: So steht das Zimmer schneller
+    this.setQuality(choice === 'auto' && !phone ? (loadMeasured(this.measureId) ?? 'low') : initialQuality);
 
     window.addEventListener('resize', () => this.resize());
     window.visualViewport?.addEventListener('resize', () => this.resize());
@@ -173,8 +195,70 @@ export class Stage {
     this.controls.addEventListener('change', () => this.poke());
     this.resize();
     this.renderer.setAnimationLoop(() => this.frame());
-    // Erst wenn das erste Bild steht, und nur auf Rechnern mit Nachbearbeitung
-    window.setTimeout(() => void this.precompile(), 1500);
+  }
+
+  /** Metall und Lack der Maschine sollen das Zimmer spiegeln, sobald die Grafikstufe es hergibt. */
+  setReflective(materials: THREE.MeshStandardMaterial[], machine: THREE.Object3D): void {
+    this.reflections = new Reflections(this.renderer, this.scene, materials, [machine, this.room.targets.group], new THREE.Vector3(0, 14, 2));
+    this.reflections.setOn(this.tier.reflections);
+  }
+
+  /** Alles geladen: Grafikstufe bestimmen und die Schleife starten. */
+  async begin(): Promise<void> {
+    if (this.auto && !this.phone) {
+      const q = this.measured();
+      if (q !== this.quality) this.setQuality(q);
+    }
+    // Shader aller sichtbaren Dinge nebeneinander übersetzen, statt das erste Bild lange stehen zu lassen
+    this.renderer.setRenderTarget(this.post?.composer.inputBuffer ?? null);
+    const compiled = this.renderer.compileAsync(this.scene, this.camera).catch(() => undefined);
+    this.renderer.setRenderTarget(null);
+    await Promise.race([compiled, new Promise((r) => window.setTimeout(r, 8000))]);
+    this.live = true;
+    this.schedulePrecompile();
+    this.settleUntil = performance.now() + SETTLE_MS;
+    this.last = performance.now();
+    this.onQuality?.(this.quality, false);
+  }
+
+  /** Die Stufe, die gerade wirklich läuft. */
+  get currentQuality(): Quality {
+    return this.quality;
+  }
+
+  /** Neue Wahl in den Einstellungen; „Auto“ misst neu. */
+  setChoice(choice: QualityChoice): void {
+    this.auto = choice === 'auto';
+    this.scaleStep = 0;
+    this.scaleLocked = this.triedUp = false;
+    if (choice === 'auto') {
+      forgetMeasured();
+      this.setQuality(this.phone ? 'low' : this.measured());
+    } else this.setQuality(choice);
+    this.onQuality?.(this.quality, false);
+  }
+
+  /** Kennung für das Messergebnis: Grafikkarte und Bildgröße. */
+  private get measureId(): string {
+    const gl = this.renderer.getContext();
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+    // Kleine Größenänderungen des Fensters sollen keine neue Messung auslösen
+    const px = window.innerWidth * window.innerHeight * (window.devicePixelRatio || 1) ** 2;
+    return `1|${name}|${Math.round(px / 1_500_000)}`;
+  }
+
+  private measured(): Quality {
+    const id = this.measureId;
+    const known = loadMeasured(id);
+    if (known) return known;
+    const { width, height } = this.renderer.domElement;
+    const ratio = this.renderer.getPixelRatio();
+    const dpr = window.devicePixelRatio || 1;
+    const ms = benchmark(this.renderer);
+    const q = suggest(ms, ((width * height) / ratio ** 2) * dpr ** 2);
+    saveMeasured(id, q, ms);
+    return q;
   }
 
   /**
@@ -183,10 +267,12 @@ export class Stage {
    * diese Vorarbeit ruckelte der erste Wechsel zur Nacht oder das erste Schalten der Lampe.
    */
   private async precompile(): Promise<void> {
+    const run = ++this.compileRun;
     // Ohne paralleles Übersetzen stünde das Bild dabei still; dann lieber einmal beim Wechsel
     if (!this.renderer.extensions.has('KHR_parallel_shader_compile')) return;
     const { lamp: main, rim } = this;
     const { candle: { light: candle }, lamp: { light: desk }, fairy: { fill } } = this.room;
+    const high = this.tier.candleShadow > 0;
     const saved = [main.visible, main.castShadow, rim.visible, candle.visible, candle.castShadow, desk.visible, fill.visible] as const;
     const restore = () => {
       [main.visible, main.castShadow, rim.visible, candle.visible, candle.castShadow, desk.visible, fill.visible] = saved;
@@ -201,11 +287,11 @@ export class Stage {
     for (const lit of [true, false]) {
       for (const p of phases) {
         const post = this.post;
-        if (!post || this.quality !== 'high') return;
+        if (!post || !this.tier.film || run !== this.compileRun) return;
         main.visible = rim.visible = p.main;
         main.castShadow = p.mainShadow;
         candle.visible = fill.visible = p.candle;
-        candle.castShadow = p.candleShadow;
+        candle.castShadow = p.candleShadow && high;
         desk.visible = lit;
         // Die Shader müssen zum Ziel passen, in das später wirklich gezeichnet wird
         this.renderer.setRenderTarget(post.composer.inputBuffer);
@@ -217,10 +303,19 @@ export class Stage {
     }
   }
 
+  /** Etwas später, damit das erste Bild nicht darauf wartet. */
+  private schedulePrecompile(): void {
+    const run = ++this.compileRun;
+    if (this.live) window.setTimeout(() => run === this.compileRun && void this.precompile(), 2500);
+  }
+
   /** Etwas hat sich außerhalb der Animationen geändert: Schatten und Kontaktschatten erneuern. */
   invalidate(): void {
     this.shadowDirty = true;
     this.post?.touch();
+    // Einmal gleich und einmal, wenn Lampe und Farben fertig übergeblendet haben
+    this.reflections?.touch();
+    window.setTimeout(() => this.reflections?.touch(), 700);
   }
 
   /** Meldet Aktivität: Die Szene läuft kurz mit voller Bildrate. */
@@ -228,7 +323,7 @@ export class Stage {
     this.lastActivity = performance.now();
     // Nicht auf das nächste gedrosselte Bild warten, aber die aktive Bildrate gilt weiter:
     // Sonst rechnete jede Mausbewegung auf 144-Hz-Monitoren mit voller Bildwiederholrate
-    this.nextFrame = Math.min(this.nextFrame, this.last + 1000 / (this.saver ? FPS_SAVER : FPS).active);
+    this.nextFrame = Math.min(this.nextFrame, this.last + 1000 / this.activeFps);
   }
 
   /** Akku-Modus: halbe Bildrate, geringere Auflösung, keine Kontaktschatten. */
@@ -317,31 +412,36 @@ export class Stage {
 
   private applyPixelRatio(): void {
     const dpr = window.devicePixelRatio || 1;
-    // Auch „niedrig“ nicht unter 1,5: Smartphones haben kleine, sehr dichte Displays
-    const cap = this.saver ? 1.25 : this.quality === 'high' ? 2 : 1.5;
+    const cap = this.saver ? 1.25 : this.tier.dprCap;
     const base = Math.min(dpr, cap);
-    const budget = Math.min(1, Math.sqrt(MAX_PIXELS / (window.innerWidth * window.innerHeight * base * base)));
+    const budget = Math.min(1, Math.sqrt(this.tier.maxPixels / (window.innerWidth * window.innerHeight * base * base)));
     this.renderer.setPixelRatio(Math.max(0.75, base * budget * SCALE_STEPS[this.scaleStep]));
   }
 
   setQuality(q: Quality): void {
-    if (q === 'high' && this.quality === 'low') this.adaptive = false;
     this.quality = q;
+    const tier = (this.tier = TIERS[q]);
+    this.settleUntil = performance.now() + SETTLE_MS;
+    this.slowSum = this.slowCount = 0;
+    this.room.setShaftStrength(tier.film ? 0.5 : 0.25);
+    this.room.resizeShadow(this.lamp, tier.roomShadow);
+    this.room.resizeShadow(this.room.candle.light, tier.candleShadow);
+    this.room.resizeShadow(this.room.lamp.light, tier.deskShadow);
+    this.room.setSunShadow(tier.sunShadow);
+    this.room.setBigTextures(tier.bigTextures && !this.phone && this.renderer.capabilities.maxTextureSize >= 8192);
     this.syncShadows();
-    this.room.setShaftStrength(q === 'high' ? 0.5 : 0.25);
-    this.lamp.shadow.mapSize.setScalar(q === 'high' ? 2048 : 512);
-    this.lamp.shadow.map?.dispose();
-    this.lamp.shadow.map = null;
     this.post?.dispose();
     this.post = undefined;
-    if (q === 'high' || !this.nativeAA) {
+    if (tier.film || !this.nativeAA) {
       this.renderer.toneMapping = THREE.NoToneMapping;
-      this.post = new PostFX(this.renderer, this.scene, this.camera, this.focus, q === 'high');
+      this.post = new PostFX(this.renderer, this.scene, this.camera, this.focus, tier);
       this.post.setAO(this.ao && !this.saver);
     } else {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     }
+    this.reflections?.setOn(tier.reflections);
     this.resize();
+    this.schedulePrecompile();
   }
 
   /** Tag/Nacht mit Überblendung (beim Start ohne). */
@@ -367,21 +467,21 @@ export class Stage {
     // Was kaum noch beiträgt, kostet sonst weiter in jedem Pixel
     this.lamp.visible = this.rim.visible = n < 0.999;
     this.rim.intensity = RIM + (0.06 - RIM) * n;
-    this.hemi.intensity = HEMI + (0.035 - HEMI) * n;
+    this.hemi.intensity = HEMI + (0.075 - HEMI) * n;
     this.room.setNight(n);
     if (wasNight !== n > 0.5) this.syncShadows();
   }
 
   /** Nur die jeweils führende Lichtquelle wirft Schatten – die Kerzen-Cubemap ist teuer. */
   private syncShadows(): void {
-    const high = this.quality === 'high';
     const night = this.night > 0.5;
-    this.lamp.castShadow = high && !night;
-    this.room.candle.light.castShadow = high && night;
+    this.lamp.castShadow = this.tier.roomShadow > 0 && !night;
+    this.room.candle.light.castShadow = this.tier.candleShadow > 0 && night;
+    this.room.lamp.light.castShadow = this.tier.deskShadow > 0;
     this.shadowDirty = true;
   }
 
-  /** Kontaktschatten; wirken nur in der Grafikstufe „hoch“. */
+  /** Kontaktschatten; es gibt sie ab der Grafikstufe „Hoch“. */
   setAO(on: boolean): void {
     this.ao = on;
     this.post?.setAO(on && !this.saver);
@@ -480,20 +580,25 @@ export class Stage {
 
   /** Senkt die Auflösung und zuletzt die Grafikstufe, wenn das Bild dauerhaft zu langsam ist. */
   private watchLoad(frameMs: number, now: number): void {
-    if (!this.adaptive || this.quality === 'low' || now - this.startedAt < WARMUP_MS || frameMs > 500 || !document.hasFocus()) return;
+    if (now < this.settleUntil || now < WARMUP_MS || frameMs > 500 || !document.hasFocus()) return;
     const saverBudget = this.saver ? (1000 / FPS_SAVER.active) * 1.3 : 0;
     this.slowSum += frameMs;
     if (++this.slowCount < SLOW_SAMPLES) return;
     const mean = this.slowSum / this.slowCount;
     this.slowSum = this.slowCount = 0;
+    if (mean <= Math.max(SLOW_FRAME_MS, saverBudget)) this.slowWindows = 0;
     if (mean > Math.max(SLOW_FRAME_MS, saverBudget)) {
+      if (this.auto && this.quality !== 'low' && ++this.slowWindows < SLOW_WINDOWS) return;
+      this.slowWindows = 0;
       this.fastWindows = 0;
       if (this.triedUp) this.scaleLocked = true;
-      if (this.scaleStep < SCALE_STEPS.length - 1) {
+      if (this.auto && (this.quality === 'ultra' || this.quality === 'high')) this.drop();
+      else if (this.scaleStep < SCALE_STEPS.length - 1) {
         this.scaleStep++;
         this.resize();
-      } else if (mean > Math.max(HOPELESS_FRAME_MS, saverBudget)) {
-        this.onQualityDrop?.();
+      } else if (this.auto && this.quality !== 'low') {
+        this.scaleStep = 1;
+        this.drop();
       }
     } else if (!this.saver && mean < FAST_FRAME_MS && this.scaleStep > 0 && !this.scaleLocked && ++this.fastWindows >= FAST_WINDOWS) {
       this.fastWindows = 0;
@@ -503,6 +608,14 @@ export class Stage {
     }
   }
 
+  /** Eine Grafikstufe tiefer; das Ergebnis gilt auch für den nächsten Start. */
+  private drop(): void {
+    const q = QUALITIES[Math.max(0, QUALITIES.indexOf(this.quality) - 1)];
+    this.setQuality(q);
+    if (!this.phone) saveMeasured(this.measureId, q);
+    this.onQuality?.(q, true);
+  }
+
   /** Schattenkarten kosten ein Mehrfaches eines Bildes: nur erneuern, wenn sich wirklich etwas ändert. */
   private updateShadows(now: number, moving: boolean): void {
     if (this.wasMoving && !moving) this.shadowDirty = true;
@@ -510,8 +623,10 @@ export class Stage {
     const night = this.night > 0.5;
     // Nachts flackert die Kerze auch im Stillstand; ruhig gestellt oder verdeckt nicht
     const still = this.covered || this.calm ? Infinity : SHADOW_MS.nightStill;
-    const gap = night ? (moving ? SHADOW_MS.nightMoving : still) : moving ? SHADOW_MS.day : Infinity;
+    const gap = night ? (moving ? Math.max(SHADOW_MS.nightMoving, this.tier.shadowGap) : still) : moving ? this.tier.shadowGap : Infinity;
     if (!this.shadowDirty && now - this.lastShadow < gap) return;
+    // Das Flackern der Kerze ändert am Sonnen- und Lampenschatten nichts
+    if (moving || this.shadowDirty) this.room.windowLight.shadow.needsUpdate = this.room.lamp.light.shadow.needsUpdate = true;
     this.renderer.shadowMap.needsUpdate = true;
     this.lastShadow = now;
     this.shadowDirty = false;
@@ -536,14 +651,37 @@ export class Stage {
     this.fpsSince = now;
   }
 
+  /** Bildwiederholrate aus den Abständen der Bildschirm-Takte, auch der übersprungenen. */
+  private measureHz(now: number): void {
+    if (this.lastTick) this.ticks.push(now - this.lastTick);
+    this.lastTick = now;
+    if (this.ticks.length < 90) return;
+    const mid = this.ticks.sort((a, b) => a - b)[45];
+    this.ticks = [];
+    this.hz = Math.min(MAX_HZ, Math.max(60, Math.round(1000 / mid)));
+  }
+
+  /** Volle Bildrate. Unterhalb von „Ultra“ ein glatter Teiler des Bildschirmtakts nahe 60, sonst ruckelte es bei 144 Hz. */
+  private get activeFps(): number {
+    if (this.saver) return FPS_SAVER.active;
+    return this.tier.fps > 60 ? Math.min(this.tier.fps, this.hz) : this.hz / Math.max(1, Math.round(this.hz / FPS.active));
+  }
+
+  private renderScene(dt: number): void {
+    if (this.post) this.post.render(dt);
+    else this.renderer.render(this.scene, this.camera);
+  }
+
   private frame(): void {
+    if (!this.live) return;
     const now = performance.now();
+    this.measureHz(now);
     // Die Bildrate folgt dem, was gerade passiert: Das hält den Lüfter leise
     const quiet = now - this.lastActivity;
     const busy = animator.busy || quiet < ACTIVE_MS || this.swayKicked;
     const rates = this.saver ? FPS_SAVER : FPS;
-    const fps = this.covered ? rates.covered : busy ? rates.active : !document.hasFocus() ? rates.background : quiet < IDLE_MS ? rates.idle : rates.longIdle;
-    if (now < this.nextFrame - 1) return;
+    const fps = this.covered ? rates.covered : busy ? this.activeFps : !document.hasFocus() ? rates.background : quiet < IDLE_MS ? rates.idle : rates.longIdle;
+    if (now < this.nextFrame - Math.min(3, 350 / this.hz)) return;
     this.nextFrame = Math.max(now, this.nextFrame + 1000 / fps);
     this.measureFps(now, fps);
     this.updateHover();
@@ -562,11 +700,11 @@ export class Stage {
     const swaying = sway.moving;
     this.swayKicked = sway.kicked;
     this.updateShadows(now, moving);
+    this.reflections?.update(now);
     // Die Steuerung sieht den Versatz nie: Sonst hielte sie ihn für eine Mausbewegung
     if (swaying) this.applySway();
     this.updateAO(moving || swaying);
-    if (this.post) this.post.render(dt);
-    else this.renderer.render(this.scene, this.camera);
+    this.renderScene(dt);
     if (swaying) this.restoreSway();
   }
 }

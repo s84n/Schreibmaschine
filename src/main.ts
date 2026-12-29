@@ -1,6 +1,8 @@
 import '@fontsource/special-elite/400.css';
 import './style.css';
 import { registerSW } from 'virtual:pwa-register';
+import { DefaultLoadingManager } from 'three';
+import { animator } from './animation/Tweens';
 import { AudioEngine } from './audio/AudioEngine';
 import { RainSound } from './audio/RainSound';
 import { Music, trackTitle, TRACKS, type TrackId } from './audio/Music';
@@ -24,6 +26,26 @@ import { loadSettings, saveSettings, type Settings, type TextSize } from './ui/S
 
 /** Wie nah die Papieransicht an das Blatt heranrückt. */
 const PAPER_ZOOM: Record<TextSize, number> = { normal: 1, large: 1.3, xlarge: 1.65 };
+/** Länger wartet der Ladebildschirm nicht auf Texturen und Aussicht (ms). */
+const LOAD_PATIENCE_MS = 10000;
+
+/** Nimmt den Ladebildschirm aus index.html weg. */
+function endBoot(): void {
+  const boot = document.getElementById('boot');
+  if (!boot) return;
+  boot.classList.add('done');
+  window.setTimeout(() => boot.remove(), 900);
+}
+
+/** Ohne WebGL gibt es kein Zimmer: Das soll man lesen können statt auf ein schwarzes Bild zu schauen. */
+function bootFailed(): void {
+  const note = document.querySelector('#boot p');
+  if (!note) return;
+  note.className = 'failed';
+  note.textContent = navigator.language.toLowerCase().startsWith('de')
+    ? 'Dieser Browser zeigt kein 3D (WebGL 2). Bitte die Hardwarebeschleunigung einschalten oder einen aktuellen Browser benutzen.'
+    : 'This browser cannot show 3D (WebGL 2). Please turn on hardware acceleration or use a current browser.';
+}
 
 async function main(): Promise<void> {
   // Schrift muss geladen sein, bevor gespeicherter Text auf das Papier gezeichnet wird.
@@ -71,10 +93,13 @@ async function main(): Promise<void> {
   // Ein empfangener Brief wird gezeigt, wie er getippt wurde
   tw.correction = settings.correction && !letter;
 
-  const stage = new Stage(document.getElementById('app')!, () => tw.update(), settings.quality);
+  // Alle Texturen, die ab hier angefordert werden, gehören zum ersten Bild
+  const texturesReady = new Promise<void>((done) => (DefaultLoadingManager.onLoad = done));
+  const stage = new Stage(document.getElementById('app')!, () => tw.update(), settings.quality, isPhone);
   tw.ink.bindRenderer(stage.renderer);
   stage.scene.add(tw.group);
-  void stage.room.setView(settings.view);
+  stage.setReflective(tw.shiny, tw.group);
+  const viewReady = stage.room.setView(settings.view).catch(() => undefined);
   stage.setTime(settings.time, false);
   stage.room.setRain(settings.rain, false);
   stage.room.setLife(settings.life);
@@ -187,7 +212,7 @@ async function main(): Promise<void> {
     onSettings: (next: Settings) => {
       stage.invalidate();
       if (next.layout !== settings.layout) tw.setLayout(LAYOUTS[next.layout]);
-      if (next.quality !== settings.quality) stage.setQuality(next.quality);
+      if (next.quality !== settings.quality) stage.setChoice(next.quality);
       if (next.color !== settings.color) tw.setBodyColor(next.color);
       if (next.model !== settings.model) tw.setModel(next.model);
       if (next.ribbon !== settings.ribbon) tw.setRibbon(next.ribbon);
@@ -309,9 +334,9 @@ async function main(): Promise<void> {
     }
   };
   stage.onFps = (fps, target) => overlay.setFps(fps, target);
-  stage.onQualityDrop = () => {
-    overlay.change({ quality: 'low' });
-    overlay.toast(overlay.t.qualityDropped);
+  stage.onQuality = (q, dropped) => {
+    overlay.setQuality(q);
+    if (dropped) overlay.toast(overlay.t.qualityDropped(overlay.t.qualities[q]));
   };
 
   tw.on('input', () => {
@@ -335,6 +360,10 @@ async function main(): Promise<void> {
   if (doc.pages.length) syncStack();
 
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'F10' && !e.shiftKey && !reader.isOpen) {
+      e.preventDefault();
+      return overlay.focusUi();
+    }
     if (e.key !== 'Escape') return;
     e.preventDefault();
     if (reader.isOpen) reader.back();
@@ -415,7 +444,7 @@ async function main(): Promise<void> {
     }
   };
   window.addEventListener('pointerdown', begin);
-  bindKeyboard(tw, begin, () => !isPhone && !letter && !reader.isOpen);
+  bindKeyboard(tw, begin, () => !isPhone && !letter && !reader.isOpen && !overlay.hasKeyboard);
   if (letter) {
     overlay.start();
     overlay.setLetter('ready');
@@ -431,6 +460,19 @@ async function main(): Promise<void> {
   window.addEventListener('beforeunload', () => doc.saveNow());
 
   registerSW({ immediate: true });
+
+  // Am Smartphone liegt das Eingabefeld ohnehin über der Szene
+  if (!isPhone) {
+    await Promise.race([Promise.all([viewReady, texturesReady]), sleep(LOAD_PATIENCE_MS)]);
+    // Die Einblendung der Aussicht vorwegnehmen: Gemessen und gezeigt wird das fertige Zimmer
+    animator.update(5);
+    animator.update(5);
+  }
+  await stage.begin();
+  requestAnimationFrame(() => requestAnimationFrame(endBoot));
 }
 
-void main();
+main().catch((err: unknown) => {
+  console.error(err);
+  bootFailed();
+});

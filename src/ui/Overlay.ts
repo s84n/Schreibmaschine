@@ -4,7 +4,8 @@ import { LAYOUTS, type LayoutId } from '../input/layouts';
 import { layoutText } from '../state/TextLayout';
 import { VIEWS, type ViewId } from '../scene/Room';
 import type { RoomTargetId } from '../scene/Targets';
-import type { CameraView, Quality } from '../scene/Scene';
+import type { CameraView } from '../scene/Scene';
+import { QUALITIES, type Quality, type QualityChoice } from '../scene/Quality';
 import { RIBBONS, type RibbonId } from '../state/Document';
 import { BODY_COLORS, MODELS, type BodyColorId, type ModelId } from '../typewriter/materials';
 import { APP_VERSION } from '../version';
@@ -39,7 +40,9 @@ export interface OverlayActions {
 export type LetterState = 'ready' | 'playing' | 'done';
 export type PhoneState = 'input' | 'playing' | 'done';
 /** Reiter der Einstellungen; „Start“ gibt es nur, wenn die Werkzeugleiste aus Platzgründen fehlt. */
-type PanelTab = 'start' | 'writing' | 'room' | 'sound' | 'general';
+type PanelTab = 'start' | 'writing' | 'graphics' | 'sound' | 'general';
+/** Teile des Atmosphäre-Menüs */
+type AirTab = 'moods' | 'places' | 'music';
 
 /** Längere Texte tippt auch die geduldigste Maschine nicht mehr in vertretbarer Zeit. */
 const PHONE_MAX_CHARS = 30000;
@@ -96,9 +99,13 @@ export class Overlay {
   private view: CameraView = 'machine';
   private started = false;
   private panelOpen = false;
-  private moodsOpen = false;
   /** Offenes Klappmenü in der Leiste */
-  private menu?: 'doc' | 'view' | 'music';
+  private menu?: 'doc' | 'air';
+  private airTab: AirTab = 'moods';
+  /** „Erweitert“ in den Grafikeinstellungen ist aufgeklappt */
+  private advanced = false;
+  /** Bedienung mit der Tastatur (F10): Dann bleibt der Fokus beim Neuzeichnen stehen */
+  private keyboardNav = false;
   private panelTab: PanelTab = small.matches ? 'start' : 'writing';
   private labelFor?: RoomTargetId;
   private phone?: PhoneState;
@@ -109,6 +116,8 @@ export class Overlay {
   private uiHidden = false;
   private readonly label = el('div', 'room-label');
   private readonly fps = el('div', 'fps');
+  /** Die Stufe, die bei „Auto“ gerade läuft */
+  private running?: Quality;
   private pages = 0;
   private letter?: LetterState;
   private keyboardOpen = false;
@@ -125,13 +134,12 @@ export class Overlay {
     // Sonst baut das Neuzeichnen den Knopf unter dem Zeiger ab und der Klick auf ihn geht verloren.
     window.addEventListener('click', (e) => {
       const target = e.target as Element;
-      const closeMoods = this.moodsOpen && !target.closest?.('.moods');
-      const closeMenu = !!this.menu && !target.closest?.('.menu-wrap');
-      if (!closeMoods && !closeMenu) return;
-      if (closeMoods) this.moodsOpen = false;
-      if (closeMenu) this.menu = undefined;
+      // Ein Knopf im Menü ist nach dem Neuzeichnen nicht mehr im Dokument: Das war kein Klick daneben
+      if (!this.menu || !target.isConnected || target.closest?.('.menu-wrap')) return;
+      this.menu = undefined;
       this.render();
     });
+    window.addEventListener('pointerdown', () => (this.keyboardNav = false));
   }
 
   get isStarted(): boolean {
@@ -140,6 +148,19 @@ export class Overlay {
 
   get isUiHidden(): boolean {
     return this.uiHidden;
+  }
+
+  /** Die Oberfläche hat die Tastatur: Die Maschine tippt dann nicht mit. */
+  get hasKeyboard(): boolean {
+    return this.keyboardNav && !!document.activeElement?.closest('#ui');
+  }
+
+  /** F10 wie in Desktop-Programmen: Tab und Enter gelten der Oberfläche, bis Esc zurückführt. */
+  focusUi(): void {
+    if (isPhone) return;
+    this.revealUi();
+    this.keyboardNav = true;
+    this.root.querySelector<HTMLElement>('.panel button, .drop-menu button, .toolbar button')?.focus();
   }
 
   /** Jeder Anschlag: Nach den ersten Buchstaben tritt alles zurück, nur das Schreiben bleibt. */
@@ -157,8 +178,7 @@ export class Overlay {
 
   private setUiHidden(on: boolean): void {
     this.uiHidden = on;
-    if (on && (this.moodsOpen || this.menu)) {
-      this.moodsOpen = false;
+    if (on && this.menu) {
       this.menu = undefined;
       this.render();
     }
@@ -185,11 +205,16 @@ export class Overlay {
     this.fps.classList.toggle('slow', fps < target * 0.8);
   }
 
+  /** Tatsächliche Grafikstufe, für die Anzeige hinter „Auto“. */
+  setQuality(q: Quality): void {
+    this.running = q;
+    if (this.panelOpen) this.render();
+  }
+
   /** Esc: das oberste Fenster schließen. Liefert false, wenn keines offen war. */
   closeTop(): boolean {
-    if (!this.coffeeOpen && !this.panelOpen && !this.moodsOpen && !this.menu) return false;
-    if (this.moodsOpen) this.moodsOpen = false;
-    else if (this.menu) this.menu = undefined;
+    if (!this.coffeeOpen && !this.panelOpen && !this.menu) return false;
+    if (this.menu) this.menu = undefined;
     else if (this.coffeeOpen) this.coffeeOpen = false;
     else this.panelOpen = false;
     this.render();
@@ -209,6 +234,7 @@ export class Overlay {
   start(): void {
     if (this.started) return;
     this.started = true;
+    this.root.classList.add('started');
     this.root.querySelector('.start')?.classList.add('hidden');
   }
 
@@ -266,7 +292,8 @@ export class Overlay {
   private render(): void {
     const t = this.t;
     const s = this.settings;
-    const scroll = this.root.querySelector('.panel-body')?.scrollTop ?? 0;
+    const scrolled = ['.panel-body', '.air-body'].map((q) => [q, this.root.querySelector(q)?.scrollTop ?? 0] as const);
+    const focused = this.hasKeyboard ? this.focusKey(document.activeElement as HTMLElement) : undefined;
     this.root.replaceChildren();
     this.root.classList.toggle('compact', small.matches);
     document.documentElement.lang = s.lang;
@@ -277,25 +304,18 @@ export class Overlay {
       return;
     }
 
-    // Werkzeugleiste – auf kleinen Displays nur Tag/Nacht, Tastatur und Zahnrad
+    // Werkzeugleiste: nur, was man beim Schreiben braucht; auf kleinen Displays steckt der Rest hinter dem Zahnrad
     const bar = el('nav', 'toolbar');
-    const night = s.time === 'night';
-    const time = iconBtn(night ? 'moon' : 'sun', t.dayNight);
-    time.onclick = () => this.update({ time: night ? 'day' : 'night' });
     const gear = iconBtn('gear', t.settings, this.panelOpen ? 'active' : '');
+    gear.setAttribute('aria-expanded', String(this.panelOpen));
     gear.onclick = () => {
       this.panelOpen = !this.panelOpen;
+      this.menu = undefined;
       this.render();
     };
     const tools: HTMLElement[] = [];
-    if (!small.matches) {
-      const lamp = iconBtn('lamp', t.lamp, s.lamp ? 'active' : '');
-      lamp.onclick = () => this.update({ lamp: !s.lamp });
-      const mute = iconBtn(s.muted ? 'mute' : 'sound', t.mute, s.muted ? 'active' : '');
-      mute.onclick = () => this.update({ muted: !s.muted });
-      tools.push(...this.writingButtons(), el('span', 'sep'), this.documentMenu(), el('span', 'sep'), ...this.pickers(), el('span', 'sep'), lamp, mute);
-    }
-    tools.push(time);
+    if (!small.matches) tools.push(...this.writingButtons(), el('span', 'sep'), this.documentMenu());
+    if (!this.letter || !small.matches) tools.push(this.airMenu());
     if (touch.matches && !this.letter) {
       const kb = iconBtn('keyboard', t.keyboard, `kb${this.keyboardOpen ? ' active' : ''}`);
       // Fokus nicht vorab verlieren, sonst klappt die Tastatur zu und sofort wieder auf
@@ -309,19 +329,19 @@ export class Overlay {
     // Buttons sollen keinen Tastaturfokus behalten (sonst löst Leertaste/Enter sie aus)
     bar.querySelectorAll('button').forEach((b) => b.addEventListener('mouseup', () => b.blur()));
     this.root.append(bar);
-    if (!small.matches && !this.letter) this.root.append(this.renderMoods());
 
     if (this.panelOpen) {
       const panel = this.renderPanel();
       this.root.append(panel);
-      panel.querySelector('.panel-body')!.scrollTop = scroll;
     }
+    for (const [q, top] of scrolled) this.root.querySelector(q)?.scrollTo(0, top);
     if (this.coffeeOpen) this.root.append(this.renderCoffee());
     if (this.letter) this.root.append(this.renderLetter());
 
     // Startschirm
     const start = el('div', `start${this.started ? ' hidden' : ''}`);
     start.append(el('h1', '', 'Schreibmaschine'), el('p', 'lead', t.start), el('p', 'sub', touch.matches ? t.startHintTouch : t.startHint), el('p', 'room-note', t.startRoom));
+    this.root.classList.toggle('started', this.started);
     this.root.append(start);
 
     const hint = el('div', 'hint', t.hint);
@@ -329,7 +349,22 @@ export class Overlay {
     const footer = el('footer', 'footer', `Schreibmaschine v${APP_VERSION} · ${sheet}${t.saved}`);
     footer.title = t.credits;
     this.root.append(hint, footer);
-    this.root.append(el('div', 'toast'));
+    const toast = el('div', 'toast');
+    toast.setAttribute('role', 'status');
+    this.root.append(toast);
+    if (focused) this.restoreFocus(focused);
+  }
+
+  /** Woran ein Bedienelement nach dem Neuzeichnen wiederzuerkennen ist. */
+  private focusKey(e: HTMLElement): string {
+    const label = e.closest('.row')?.firstElementChild?.textContent ?? e.getAttribute('aria-label') ?? e.textContent;
+    return `${e.tagName}|${label}`;
+  }
+
+  private restoreFocus(key: string): void {
+    const all = [...this.root.querySelectorAll<HTMLElement>('button, input, select, a, summary')];
+    // Hat sich die Beschriftung geändert, geht es am Anfang des offenen Fensters weiter
+    (all.find((e) => this.focusKey(e) === key) ?? this.root.querySelector<HTMLElement>('.panel button, .drop-menu button, .toolbar button'))?.focus({ preventScroll: true });
   }
 
   /** Was man beim Schreiben ständig braucht. */
@@ -383,7 +418,7 @@ export class Overlay {
   }
 
   /** Klappmenü in der Leiste: Knopf mit Pfeil, darunter der Inhalt, solange es offen ist. */
-  private dropMenu(kind: 'doc' | 'view' | 'music', toggle: HTMLButtonElement, cls: string, content: () => HTMLElement[]): HTMLElement {
+  private dropMenu(kind: 'doc' | 'air', toggle: HTMLButtonElement, cls: string, content: () => HTMLElement[]): HTMLElement {
     const wrap = el('div', 'menu-wrap');
     const open = this.menu === kind;
     toggle.classList.toggle('open', open);
@@ -392,7 +427,8 @@ export class Overlay {
     toggle.append(chevronIcon());
     toggle.onclick = () => {
       this.menu = open ? undefined : kind;
-      this.moodsOpen = false;
+      // Beide klappen an derselben Stelle auf
+      this.panelOpen = false;
       this.render();
     };
     wrap.append(toggle);
@@ -415,72 +451,95 @@ export class Overlay {
     );
   }
 
-  /** Aussicht und Musik wechselt man oft: Sie bleiben in der Leiste direkt erreichbar. */
-  private pickers(): HTMLElement[] {
+  /** Alles, was die Stimmung macht, an einem Ort. Es bleibt beim Ausprobieren offen, das Zimmer ändert sich daneben. */
+  private airMenu(): HTMLElement {
     const t = this.t;
     const s = this.settings;
-    const choose = (patch: Partial<Settings>) => {
-      this.menu = undefined;
-      this.update(patch);
-    };
-    // „Paris – Über den Dächern“: In der Leiste steht nur der Ort, im Menü darunter der Zusatz
-    const place = t.views[s.view].split(' – ')[0];
-    const view = this.dropMenu('view', toolBtn('window', place, `${t.view}: ${t.views[s.view]}`, 'picker'), 'view-menu', () =>
-      (Object.keys(VIEWS) as ViewId[]).map((id) => {
-        const [name, sub] = t.views[id].split(' – ');
-        const card = el('button', `view-card${id === s.view ? ' active' : ''}`);
-        card.title = t.views[id];
-        const img = el('img');
-        img.src = `${import.meta.env.BASE_URL}views/thumbs/${id}.jpg`;
-        img.alt = '';
-        card.append(img, el('span', 'view-name', name));
-        if (sub) card.append(el('span', 'view-sub', sub));
-        card.onclick = () => choose({ view: id });
-        return card;
-      }),
-    );
-    const track = s.track ? trackTitle(s.track) : t.musicOff;
-    const options: [TrackId | '', string][] = [['', t.musicOff], ...TRACKS.map((id): [TrackId, string] => [id, trackTitle(id)])];
-    const music = this.dropMenu('music', toolBtn('music', track, `${t.music}: ${track}`, `picker${s.track ? ' active' : ''}`), 'music-menu', () =>
-      options.map(([id, label]) => {
-        const b = toolBtn(id ? 'music' : 'mute', label, label, `track${id === s.track ? ' active' : ''}`);
-        b.onclick = () => choose({ track: id });
-        return b;
-      }),
-    );
-    return [view, music];
+    const active = activeMood(s);
+    const label = active ? t.moodNames[active] : t.views[s.view].split(' – ')[0];
+    return this.dropMenu('air', toolBtn(active ? MOOD_ICONS[active] : 'stars', label, `${t.air}: ${label}`, 'picker'), 'air-menu', () => {
+      const chips = el('div', 'chips');
+      const chip = (name: IconName, text: string, on: boolean, patch: Partial<Settings>) => {
+        const b = toolBtn(name, text, text, `chip${on ? ' active' : ''}`);
+        b.setAttribute('aria-pressed', String(on));
+        b.onclick = () => this.update(patch);
+        chips.append(b);
+      };
+      // Leuchtend heißt überall „an“
+      chip('moon', t.night, s.time === 'night', { time: s.time === 'night' ? 'day' : 'night' });
+      chip('lamp', t.lampShort, s.lamp, { lamp: !s.lamp });
+      chip('rain', t.rainShort, s.rain, { rain: !s.rain });
+      chip(s.muted ? 'mute' : 'sound', t.soundShort, !s.muted, { muted: !s.muted });
+
+      const tabs = this.tabRow<AirTab>([['moods', t.moods], ['places', t.view], ['music', t.music]], this.airTab, (id) => (this.airTab = id));
+      const body = el('div', `air-body ${this.airTab}`);
+      if (this.airTab === 'moods') body.append(...this.moodCards(active));
+      else if (this.airTab === 'places') body.append(...this.placeCards());
+      else body.append(...this.trackButtons());
+      return [chips, tabs, body];
+    });
   }
 
-  /** Stimmungen: ein Klick stellt alles passend ein. In der Leiste klappt die Liste erst auf Wunsch auf. */
-  private renderMoods(foldable = true): HTMLElement {
+  private card(img: ViewId, name: string, sub: string, on: boolean, onPick: () => void, cls = ''): HTMLButtonElement {
+    const card = el('button', `view-card${on ? ' active' : ''} ${cls}`.trim());
+    card.setAttribute('aria-pressed', String(on));
+    const pic = el('img');
+    pic.src = `${import.meta.env.BASE_URL}views/preview/${img}.jpg`;
+    pic.alt = '';
+    pic.width = 240;
+    pic.height = 150;
+    card.append(pic, el('span', 'view-name', name));
+    if (sub) card.append(el('span', 'view-sub', sub));
+    card.onclick = onPick;
+    return card;
+  }
+
+  /** Stimmungen: Ein Klick stellt Ort, Licht, Wetter und Musik zusammen. */
+  private moodCards(active: MoodId | undefined): HTMLElement[] {
     const t = this.t;
-    const active = activeMood(this.settings);
-    const box = el('nav', 'moods');
-    box.setAttribute('aria-label', t.moods);
-    if (foldable) {
-      const label = active ? t.moodNames[active] : t.moods;
-      const toggle = toolBtn(active ? MOOD_ICONS[active] : 'stars', label, t.moods, `mood-toggle${active ? ' active' : ''}`);
-      toggle.setAttribute('aria-expanded', String(this.moodsOpen));
-      toggle.append(chevronIcon());
-      toggle.onclick = () => {
-        this.moodsOpen = !this.moodsOpen;
-        this.menu = undefined;
-        this.render();
-      };
-      box.append(toggle);
-      if (!this.moodsOpen) return box;
-    }
-    const list = el('div', 'mood-list');
-    for (const id of Object.keys(MOODS) as MoodId[]) {
-      const b = toolBtn(MOOD_ICONS[id], t.moodNames[id], t.moodNames[id], `mood${id === active ? ' active' : ''}`);
+    return (Object.keys(MOODS) as MoodId[]).map((id) => {
+      const m = MOODS[id];
+      const track = m.track ? trackTitle(m.track) : '';
+      return this.card(m.view, t.moodNames[id], track && `♪ ${track}`, id === active, () => this.update(m), m.time === 'night' ? 'night' : '');
+    });
+  }
+
+  private placeCards(): HTMLElement[] {
+    const t = this.t;
+    return (Object.keys(VIEWS) as ViewId[]).map((id) => {
+      // „Paris – Über den Dächern“: oben der Ort, darunter der Zusatz
+      const [name, sub = ''] = t.views[id].split(' – ');
+      return this.card(id, name, sub, id === this.settings.view, () => this.update({ view: id }));
+    });
+  }
+
+  private trackButtons(): HTMLElement[] {
+    const t = this.t;
+    const options: [TrackId | '', string][] = [['', t.musicOff], ...TRACKS.map((id): [TrackId, string] => [id, trackTitle(id)])];
+    return options.map(([id, label]) => {
+      const on = id === this.settings.track;
+      const b = toolBtn(id ? 'music' : 'mute', label, label, `track${on ? ' active' : ''}`);
+      b.setAttribute('aria-pressed', String(on));
+      b.onclick = () => this.update({ track: id });
+      return b;
+    });
+  }
+
+  private tabRow<T extends string>(entries: [T, string][], current: T, pick: (id: T) => void): HTMLElement {
+    const tabs = el('div', 'tabs');
+    tabs.setAttribute('role', 'tablist');
+    for (const [id, label] of entries) {
+      const b = el('button', `tab${id === current ? ' active' : ''}`, label);
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(id === current));
       b.onclick = () => {
-        this.moodsOpen = false;
-        this.update(MOODS[id]);
+        pick(id);
+        this.render();
+        this.root.querySelector('.panel-body, .air-body')?.scrollTo(0, 0);
       };
-      list.append(b);
+      tabs.append(b);
     }
-    box.append(list);
-    return box;
+    return tabs;
   }
 
   /** Smartphone: kein Menü, nur Eingabefeld und danach eine kleine Leiste. */
@@ -613,26 +672,14 @@ export class Overlay {
 
     // Auf großen Fenstern steckt „Start“ in der Leiste; beim Umschalten zurück auf den ersten Reiter
     const tab = !small.matches && this.panelTab === 'start' ? 'writing' : this.panelTab;
-    const tabs = el('div', 'tabs');
-    tabs.setAttribute('role', 'tablist');
-    const entries: [PanelTab, string][] = [['writing', t.groupWriting], ['room', t.groupRoom], ['sound', t.groupSound], ['general', t.tabGeneral]];
+    const entries: [PanelTab, string][] = [['writing', t.groupWriting], ['graphics', t.groupGraphics], ['sound', t.groupSound], ['general', t.tabGeneral]];
     if (small.matches) entries.unshift(['start', t.tabStart]);
-    for (const [id, label] of entries) {
-      const b = el('button', `tab${id === tab ? ' active' : ''}`, label);
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', String(id === tab));
-      b.onclick = () => {
-        this.panelTab = id;
-        this.render();
-        this.root.querySelector('.panel-body')!.scrollTop = 0;
-      };
-      tabs.append(b);
-    }
+    const tabs = this.tabRow(entries, tab, (id) => (this.panelTab = id));
 
     const body = el('div', 'panel-body');
     if (tab === 'start') this.fillStartTab(body);
     else if (tab === 'writing') this.fillWritingTab(body);
-    else if (tab === 'room') this.fillRoomTab(body);
+    else if (tab === 'graphics') this.fillGraphicsTab(body);
     else if (tab === 'sound') this.fillSoundTab(body);
     else this.fillGeneralTab(body);
     panel.append(head, tabs, body);
@@ -663,6 +710,8 @@ export class Overlay {
       toggle: (label: string, checked: boolean, onChange: (v: boolean) => void) => {
         const c = el('input');
         c.type = 'checkbox';
+        c.className = 'switch';
+        c.setAttribute('role', 'switch');
         c.checked = checked;
         c.onchange = () => onChange(c.checked);
         row(label, c);
@@ -672,7 +721,6 @@ export class Overlay {
 
   /** Nur auf kleinen Displays: alles, was sonst in der Leiste sitzt. */
   private fillStartTab(body: HTMLElement): void {
-    if (!this.letter) body.append(this.renderMoods(false));
     const tools = el('div', 'tools');
     tools.append(...this.writingButtons(), ...this.documentButtons());
     body.append(tools);
@@ -695,32 +743,34 @@ export class Overlay {
     body.append(el('p', 'credits', t.correctionHint));
   }
 
-  private fillRoomTab(body: HTMLElement): void {
+  private fillGraphicsTab(body: HTMLElement): void {
     const t = this.t;
     const s = this.settings;
-    const { group, select, toggle } = this.rows(body);
-    group(t.groupOutlook);
-    select<ViewId>(t.view, s.view, (Object.keys(VIEWS) as ViewId[]).map((id) => [id, t.views[id]]), (view) => this.update({ view }));
-    toggle(t.night, s.time === 'night', (night) => this.update({ time: night ? 'night' : 'day' }));
-    toggle(t.lamp, s.lamp, (lamp) => this.update({ lamp }));
-    toggle(t.rain, s.rain, (rain) => this.update({ rain }));
-    toggle(t.life, s.life, (life) => this.update({ life }));
-    toggle(t.hints, s.hints, (hints) => this.update({ hints, hintsSeen: hints ? [] : s.hintsSeen }));
-    group(t.groupGraphics);
-    select<Quality>(t.quality, s.quality, [['high', t.qualityHigh], ['low', t.qualityLow]], (quality) => this.update({ quality }));
+    const { select, toggle } = this.rows(body);
+    const auto = s.quality === 'auto' && this.running ? t.qualityAutoNow(t.qualities[this.running]) : t.qualityAuto;
+    select<QualityChoice>(t.quality, s.quality, [['auto', auto], ...QUALITIES.map((q): [Quality, string] => [q, t.qualities[q]])], (quality) => this.update({ quality }));
+    body.append(el('p', 'credits', t.qualityHints[s.quality]));
     toggle(t.saver, s.saver, (saver) => this.update({ saver }));
-    toggle(t.viewDepth, s.viewDepth, (viewDepth) => this.update({ viewDepth }));
-    toggle(t.dust, s.dust, (dust) => this.update({ dust }));
-    toggle(t.shafts, s.shafts, (shafts) => this.update({ shafts }));
-    toggle(t.ao, s.ao, (ao) => this.update({ ao }));
-    toggle(t.fps, s.fps, (fps) => this.update({ fps }));
-    body.append(el('p', 'credits', t.fpsHint));
+    toggle(t.life, s.life, (life) => this.update({ life }));
+    // Einzelne Effekte braucht kaum jemand: Sie stören nicht, sind aber noch da
+    const more = el('details', 'advanced');
+    more.open = this.advanced;
+    more.ontoggle = () => (this.advanced = more.open);
+    more.append(el('summary', '', t.advanced));
+    const inner = this.rows(more);
+    inner.toggle(t.viewDepth, s.viewDepth, (viewDepth) => this.update({ viewDepth }));
+    inner.toggle(t.dust, s.dust, (dust) => this.update({ dust }));
+    inner.toggle(t.shafts, s.shafts, (shafts) => this.update({ shafts }));
+    inner.toggle(t.ao, s.ao, (ao) => this.update({ ao }));
+    inner.toggle(t.fps, s.fps, (fps) => this.update({ fps }));
+    more.append(el('p', 'credits', t.fpsHint));
+    body.append(more);
   }
 
   private fillSoundTab(body: HTMLElement): void {
     const t = this.t;
     const s = this.settings;
-    const { row, group, select, toggle } = this.rows(body);
+    const { row, group, toggle } = this.rows(body);
     const slider = (label: string, key: 'volume' | 'musicVolume' | 'rainVolume' | 'bellVolume' | 'returnVolume') => {
       const r = el('input');
       r.type = 'range';
@@ -739,7 +789,6 @@ export class Overlay {
     };
     toggle(t.mute, s.muted, (muted) => this.update({ muted }));
     group(t.groupMusic);
-    select<TrackId | ''>(t.song, s.track, [['', t.musicOff], ...TRACKS.map((id): [TrackId, string] => [id, trackTitle(id)])], (track) => this.update({ track }));
     slider(t.musicVolume, 'musicVolume');
     slider(t.rainVolume, 'rainVolume');
     group(t.groupTyping);
@@ -756,6 +805,8 @@ export class Overlay {
     select<Lang>(t.language, s.lang, [['de', 'Deutsch'], ['en', 'English']], (lang) => this.update({ lang }));
     toggle(t.calm, s.calm, (calm) => this.update({ calm }));
     toggle(t.breathe, s.breathe, (breathe) => this.update({ breathe }));
+    toggle(t.hints, s.hints, (hints) => this.update({ hints, hintsSeen: hints ? [] : s.hintsSeen }));
+    body.append(el('p', 'credits', t.keysHint));
     const extras = el('div', 'tools');
     if (document.documentElement.requestFullscreen) {
       const fs = toolBtn('fullscreen', t.fullscreen);

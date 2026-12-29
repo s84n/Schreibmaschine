@@ -1,7 +1,8 @@
 import { TRACKS, type TrackId } from '../audio/Music';
 import type { LayoutId } from '../input/layouts';
 import type { ViewId } from '../scene/Room';
-import type { Quality, TimeOfDay } from '../scene/Scene';
+import type { TimeOfDay } from '../scene/Scene';
+import type { QualityChoice } from '../scene/Quality';
 import type { RibbonId } from '../state/Document';
 import type { BodyColorId, ModelId } from '../typewriter/materials';
 import type { PaperTone } from '../paper/InkCanvas';
@@ -14,7 +15,7 @@ export interface Settings {
   lang: Lang;
   volume: number;
   muted: boolean;
-  quality: Quality;
+  quality: QualityChoice;
   color: BodyColorId;
   view: ViewId;
   track: TrackId | '';
@@ -57,16 +58,17 @@ export interface Settings {
 }
 
 const KEY = 'schreibmaschine.settings';
+/** Stand der gespeicherten Einstellungen; fehlt er, stammen sie aus der Zeit vor v1.19 */
+const FORMAT = 2;
 
 function defaults(): Settings {
   const lang: Lang = navigator.language.toLowerCase().startsWith('de') ? 'de' : 'en';
-  const lowEnd = (navigator.hardwareConcurrency ?? 8) <= 4 || /Mobi|Android/i.test(navigator.userAgent);
   return {
     layout: lang === 'de' ? 'qwertz' : 'qwerty',
     lang,
     volume: 0.8,
     muted: false,
-    quality: lowEnd ? 'low' : 'high',
+    quality: 'auto',
     color: 'sage',
     view: 'alps',
     track: '',
@@ -87,7 +89,7 @@ function defaults(): Settings {
     softStrike: false,
     bellVolume: 1,
     returnVolume: 1,
-    fps: true,
+    fps: false,
     saver: false,
     calm: matchMedia('(prefers-reduced-motion: reduce)').matches,
     breathe: true,
@@ -105,8 +107,10 @@ export function loadSettings(): Settings {
     if (!raw) return base;
     // Bis v0.12 war Regen ein Wert der entfernten Einstellung „Geräuschkulisse“
     // Bis v0.18 war Musik ein Schalter für das generative Stück: wer sie hörte, bekommt den ersten Song
-    const { ambience, music, ...stored } = JSON.parse(raw) as Partial<Settings> & { ambience?: string; music?: boolean };
+    const { ambience, music, format, ...stored } = JSON.parse(raw) as Partial<Settings> & { ambience?: string; music?: boolean; format?: number };
     const merged = { ...base, ...stored, ...(ambience === 'rain' ? { rain: true } : {}) };
+    // Bis v1.18 war die Grafikstufe geraten und die Bildrate immer eingeblendet: einmal auf die neuen Vorgaben
+    if (!format) Object.assign(merged, { quality: base.quality, fps: base.fps });
     if (music && stored.track === undefined) merged.track = TRACKS[0];
     // Bis v0.20 teilten sich Musik und Regen einen Regler: Der Regen bleibt so laut wie zuletzt
     if (stored.rainVolume === undefined && stored.musicVolume !== undefined) merged.rainVolume = stored.musicVolume;
@@ -121,7 +125,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(s: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(KEY, JSON.stringify({ ...s, format: FORMAT }));
   } catch {
     /* ignorieren */
   }

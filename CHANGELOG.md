@@ -2,6 +2,30 @@
 
 Alle Versionen folgen [SemVer](https://semver.org/lang/de/) (`MAJOR.MINOR.PATCH`).
 
+## [1.19.0] – 2026-12-30
+
+### Hinzugefügt
+- **Grafik „Automatisch“:** Beim ersten Start wird die Grafikkarte kurz gemessen und die passende Stufe gewählt. Ruckelt es länger, sinkt die Stufe von selbst. Bisherige Grafikeinstellungen werden einmalig auf „Automatisch“ gestellt.
+- **Vier Grafikstufen:** Niedrig, Mittel, Hoch und Ultra. Ultra zeigt volle Auflösung bis 4K, Schatten der Schreibtischlampe und bis zu 144 Bilder pro Sekunde.
+- **Sonnenschatten:** Fenstersprossen, Lampe und Maschine werfen ab „Hoch“ Schatten auf Tisch und Wand.
+- **Echte Spiegelungen:** Das Metall der Maschine spiegelt ab „Hoch“ das Zimmer.
+- **Atmosphäre-Menü:** Nacht, Lampe, Regen und Ton als Schalter, darunter Stimmungen, Aussichten und Musik. Es bleibt beim Ausprobieren offen.
+- **Tastaturbedienung:** F10 führt in die Leiste, Esc zurück zur Maschine.
+- **Ladebildschirm** und eine verständliche Meldung, wenn der Browser kein WebGL kann.
+
+### Geändert
+- **Aufgeräumte Leiste:** Papier, Nachlesen, Nächstes Blatt, Dokument, Atmosphäre und Einstellungen. Die Box mit den Stimmungen links oben ist weg.
+- **Einstellungen:** eigener Reiter „Grafik“, einzelne Effekte unter „Erweitert“, Schalter statt Kästchen, größere Flächen für Finger.
+- **Startschirm:** Der Text steht auf einem dunklen Verlauf und ist besser lesbar.
+- Die Bildrate wird nur noch auf Wunsch angezeigt.
+- Feinerer Lack, dunklere Tinte, glattere Kanten, hellere Tastatur bei Nacht.
+- Weniger Grafikspeicher: Es bleiben höchstens zwei Aussichten geladen, kleinere Stufen nutzen 4K-Bilder.
+- README neu geschrieben und gekürzt, mit neuen Bildern.
+
+### Behoben
+- **Grafik „Hoch“ war unscharf:** Die Tiefenschärfe zeichnet nur noch die Ferne weich, Tasten und Papier bleiben scharf.
+- Harte Himmelskanten in vier Vorschaubildern.
+
 ## [1.18.0] – 2026-11-03
 
 ### Geändert

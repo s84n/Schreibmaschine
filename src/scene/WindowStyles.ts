@@ -217,7 +217,7 @@ export function buildWindowStyle(style: WindowStyle, wall: THREE.Material, wallZ
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / WALL_TILE, uv.getY(i) / WALL_TILE);
     const m = new THREE.Mesh(geo, [wall, reveal]);
     m.position.z = wallZ - REVEAL_DEPTH;
-    m.receiveShadow = true;
+    m.receiveShadow = m.castShadow = true;
     g.add(m);
   }
 

@@ -217,8 +217,8 @@ const LAMP_SCALE = 0.72;
 /**
  * Bankerlampe, wie sie seit den 1910er-Jahren auf Schreibtischen steht: Messingfuß, geschwungener
  * Stab und liegender Schirm aus grünem, innen weißem Glas.
- * Ursprung = Tischplatte; `aim` ist der Zielpunkt relativ dazu. Sie wirft bewusst keinen eigenen
- * Schatten: Das wäre eine weitere teure Schattenkarte, und nachts führt die Kerze die Schatten.
+ * Ursprung = Tischplatte; `aim` ist der Zielpunkt relativ dazu. Schatten wirft sie nur in der Stufe
+ * „Ultra“: Das ist eine weitere teure Schattenkarte, sonst führt nachts die Kerze die Schatten.
  */
 export class DeskLamp {
   readonly group = new THREE.Group();
@@ -315,6 +315,15 @@ export class DeskLamp {
     this.light = new THREE.SpotLight('#ffb878', 0, 150, Math.PI / 4.2, 0.6, 1.6);
     this.light.position.copy(lightAt);
     this.light.target.position.copy(aim);
+    // Wirft nur in der Stufe „Ultra“ Schatten; der eigene Schirm liegt vor der nahen Ebene
+    this.light.shadow.camera.near = 10;
+    this.light.shadow.camera.far = 150;
+    // Kein Versatz entlang der Normalen: Vorn und am Blattende zeigt das Papier in entgegengesetzte
+    // Richtungen, eine Seite schöbe sich damit in den eigenen Schatten
+    this.light.shadow.bias = -0.005;
+    this.light.shadow.normalBias = 0;
+    this.light.shadow.radius = 2.5;
+    this.light.shadow.autoUpdate = false;
     this.group.add(this.light, this.light.target);
 
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: softTexture(), color: '#ffb066', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 }));

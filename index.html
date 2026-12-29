@@ -8,10 +8,23 @@
     <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
     <link rel="apple-touch-icon" href="icons/icon-192.png" />
     <title>Schreibmaschine</title>
+    <style>
+      body { margin: 0; background: #15110e; }
+      #boot { position: fixed; inset: 0; z-index: 20; display: grid; place-content: center; justify-items: center; gap: 22px; color: #f1eadb; background: #15110e; font-family: 'Special Elite', 'Courier New', monospace; transition: opacity 0.8s ease; }
+      #boot.done { opacity: 0; pointer-events: none; }
+      #boot h1 { margin: 0; font-size: clamp(28px, 6vw, 52px); font-weight: normal; letter-spacing: 0.04em; }
+      #boot p { width: 180px; height: 2px; margin: 0; overflow: hidden; background: rgba(241, 234, 219, 0.16); }
+      #boot p::before { content: ''; display: block; width: 40%; height: 100%; background: #d9a35b; animation: boot 1.3s ease-in-out infinite alternate; }
+      #boot p.failed { width: auto; max-width: 440px; height: auto; padding: 0 20px; line-height: 1.5; text-align: center; background: none; }
+      #boot p.failed::before { content: none; }
+      @keyframes boot { from { transform: translateX(0); } to { transform: translateX(150%); } }
+      @media (prefers-reduced-motion: reduce) { #boot p::before { animation: none; width: 100%; } }
+    </style>
   </head>
   <body>
     <div id="app"></div>
     <div id="ui"></div>
+    <div id="boot" role="status"><h1>Schreibmaschine</h1><p></p></div>
     <noscript>Diese Seite benötigt JavaScript und WebGL.</noscript>
     <script type="module" src="/src/main.ts"></script>
   </body>

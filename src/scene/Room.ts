@@ -55,6 +55,11 @@ export const VIEWS: Record<ViewId, OutdoorView> = {
   starnight: { file: 'lakeside_night.jpg', u: 0.4, drop: 5, light: '#ffb070', lightIntensity: 0.35, ambient: 0.18, dusk: true, life: { sky: 0.5, water: [0.14, 0.42], stars: true, particles: 'fireflies' }, depth: { near: 220, haze: 0.05, hazeColor: '#1c2a44' }, window: 'sprossen' },
 };
 
+/** Aussichten, die nur in einer Größe vorliegen */
+const SMALL_VIEWS = new Set<ViewId>(['istanbul', 'newyork', 'dubai']);
+/** Mit Schatten trifft die Sonne nur noch einen Teil des Zimmers und darf kräftiger scheinen */
+const SUN_GAIN = 1.9;
+
 const DESK_Y = -0.45;
 const WALL_Z = -34;
 /** Zimmermaße: Tischhöhe 76 cm über dem Boden */
@@ -82,7 +87,7 @@ const BAND_HEIGHT_DEG = 60.06;
 /** Nachtzustand von Fensterlicht, Umgebung und Aussicht */
 const MOON_LIGHT = new THREE.Color('#7f9be0');
 const NIGHT_LIGHT = 0.28;
-const NIGHT_AMBIENT = 0.045;
+const NIGHT_AMBIENT = 0.075;
 const NIGHT_TINT = new THREE.Color(0.075, 0.1, 0.2);
 const DUSK_TINT = new THREE.Color(0.75, 0.75, 0.8);
 /** Leuchtkraft der Lichtmaske */
@@ -103,8 +108,16 @@ export class Room {
   private readonly tilt = new THREE.Group();
   private readonly outsideMat: THREE.MeshBasicMaterial;
   private readonly loader = new THREE.TextureLoader();
-  private readonly cache = new Map<ViewId, Promise<THREE.Texture>>();
+  private readonly cache = new Map<string, Promise<THREE.Texture>>();
   private readonly depthCache = new Map<ViewId, Promise<THREE.Texture>>();
+  /** Zuletzt gezeigte Aussichten, neueste zuletzt: Ältere geben ihren Grafikspeicher frei */
+  private recent: ViewId[] = [];
+  /** 8K-Aussicht und 4K-Tischholz */
+  private big = false;
+  private deskMat!: THREE.MeshStandardMaterial;
+  private deskBig = false;
+  /** Sonnenschatten an: Das Fensterlicht darf dann kräftiger sein, weil es nur noch trifft, was es erreicht */
+  private sunShadow = false;
   private depthOn = true;
   /** Lichtmaske der aktuellen Aussicht; wird erst bei Nacht geladen */
   private lightsMap?: THREE.Texture;
@@ -146,10 +159,12 @@ export class Room {
   private readonly dirtMaps = new Map<WindowStyleId, THREE.Texture>();
   /** Die Schattenkarte wird nur auf Anforderung neu gezeichnet: Stage hängt sich hier ein */
   onShadowsChanged?: () => void;
+  /** Licht oder Aussicht haben sich geändert: Die Spiegelungen im Metall sind veraltet */
+  onLookChanged?: () => void;
 
   constructor(private readonly scene: THREE.Scene, private readonly anisotropy: number, private readonly hiRes: boolean) {
     this.group.name = 'room';
-    const deskMat = this.deskMaterial();
+    const deskMat = (this.deskMat = this.deskMaterial());
     this.radio = new Radio(deskMat);
     // Große Flächen zuletzt: Was davorsteht, ist dann schon in der Tiefe und spart ihre teuren Pixel
     for (const part of [this.buildDesk(deskMat), this.buildShell(), this.buildReveal(), this.buildGlass()]) {
@@ -176,8 +191,20 @@ export class Room {
 
     // Licht durchs Fenster (fällt von hinten links auf die Maschine)
     this.windowLight = new THREE.DirectionalLight('#fff3e0', 2);
-    this.windowLight.position.set(-30, 45, -60);
+    this.windowLight.position.set(-80, 120, -160);
     this.windowLight.target.position.set(0, 0, 0);
+    // Der Schatten der Sprossen: Der Ausschnitt deckt Fenster und Tisch ab
+    const sun = this.windowLight.shadow;
+    sun.camera.left = -95;
+    sun.camera.right = 95;
+    sun.camera.top = 75;
+    sun.camera.bottom = -75;
+    sun.camera.near = 10;
+    sun.camera.far = 420;
+    sun.bias = -0.0006;
+    sun.normalBias = 0.06;
+    // Die Sonne steht still: Ihre Karte folgt nur der Maschine, nicht der flackernden Kerze
+    sun.autoUpdate = false;
     this.group.add(this.windowLight, this.windowLight.target);
 
     const midX = (WIN.x0 + WIN.x1) / 2;
@@ -193,6 +220,76 @@ export class Room {
     this.group.add(this.targets.group);
     this.setWindowStyle('panorama');
     this.applyLight();
+  }
+
+  /** Sprossenschatten der Sonne; 0 = aus. */
+  setSunShadow(size: number): void {
+    const light = this.windowLight;
+    this.sunShadow = size > 0;
+    light.castShadow = this.sunShadow;
+    light.shadow.radius = size >= 4096 ? 3 : 1.6;
+    this.resizeShadow(light, size);
+    this.applyLight();
+  }
+
+  resizeShadow(light: THREE.DirectionalLight | THREE.SpotLight | THREE.PointLight, size: number): void {
+    if (size && light.shadow.mapSize.x !== size) {
+      light.shadow.mapSize.setScalar(size);
+      light.shadow.map?.dispose();
+      light.shadow.map = null;
+    }
+    light.shadow.needsUpdate = true;
+  }
+
+  /** Große Texturen nur auf starken Rechnern: Eine 8K-Aussicht belegt rund 60 MB Grafikspeicher. */
+  setBigTextures(on: boolean): void {
+    if (on === this.big) return;
+    this.big = on;
+    if (on !== this.deskBig) void this.swapDesk(on);
+    if (this.current && this.outsideMat.map) void this.swapView(this.current);
+  }
+
+  private async swapDesk(big: boolean): Promise<void> {
+    const old = this.deskMat.map!;
+    const tex = await this.loader.loadAsync(`${import.meta.env.BASE_URL}textures/${big ? 'desk_diff_4k' : 'desk_diff'}.jpg`).catch(() => undefined);
+    if (!tex) return;
+    if (big !== this.big) return tex.dispose();
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.copy(old.repeat);
+    tex.anisotropy = old.anisotropy;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.deskMat.map = tex;
+    this.deskBig = big;
+    old.dispose();
+  }
+
+  /** Dieselbe Aussicht in anderer Auflösung, ohne Überblendung. */
+  private async swapView(id: ViewId): Promise<void> {
+    const tex = await this.load(id).catch(() => undefined);
+    if (!tex || this.current !== id || !this.outsideMat.map) return;
+    this.outsideMat.map = tex;
+    this.trimViews(id);
+  }
+
+  private viewKey(id: ViewId): string {
+    // Die drei Stadtbilder mit 5K-Breite haben keine kleinere Fassung
+    return !this.big && !SMALL_VIEWS.has(id) ? `4k/${VIEWS[id].file}` : VIEWS[id].file;
+  }
+
+  /** Behält die aktuelle und die vorige Aussicht; der Browser hält die übrigen Dateien ohnehin vor. */
+  private trimViews(id: ViewId): void {
+    this.recent = [...this.recent.filter((v) => v !== id), id].slice(-2);
+    const keep = new Set(this.recent.map((v) => this.viewKey(v)));
+    const drop = <K>(cache: Map<K, Promise<THREE.Texture | undefined>>, kept: (k: K) => boolean) => {
+      for (const [k, p] of cache) {
+        if (kept(k)) continue;
+        cache.delete(k);
+        void p.then((t) => t?.dispose()).catch(() => undefined);
+      }
+    };
+    drop(this.cache, (k) => keep.has(k));
+    drop(this.depthCache, (k) => this.recent.includes(k));
+    drop(this.lightsCache, (k) => this.recent.includes(k));
   }
 
   /** Überblendet zwischen Tag (0) und Nacht (1). */
@@ -302,7 +399,9 @@ export class Room {
     this.windowLight.color.copy(this.dayLight.color).lerp(MOON_LIGHT, n);
     const r = this.rain;
     const day = this.dayLight;
-    this.windowLight.intensity = (day.intensity + (NIGHT_LIGHT - day.intensity) * n) * (1 - 0.55 * r);
+    this.windowLight.intensity = (day.intensity * (this.sunShadow ? SUN_GAIN : 1) + (NIGHT_LIGHT - day.intensity * (this.sunShadow ? SUN_GAIN : 1)) * n) * (1 - 0.55 * r);
+    // Unter grauem Himmel gibt es keine scharfen Schatten
+    this.windowLight.shadow.intensity = this.dusk ? 0.5 : 1 - 0.7 * r * (1 - n);
     this.scene.environmentIntensity = (day.ambient + (NIGHT_AMBIENT - day.ambient) * n) * (1 - 0.25 * r * (1 - n));
     const tint = this.dusk ? DUSK_TINT : NIGHT_TINT;
     setPanoramaLights(this.lightsMap, n * this.fade * NIGHT_LIGHTS_GAIN * (1 - 0.35 * r));
@@ -326,6 +425,7 @@ export class Room {
     this.outdoorParticles.setLight(this.fade, n, r);
     // Tropfen spiegeln nachts nur noch wenig Himmel
     this.rainGlass.uniforms.uLight.value = 1 + (0.22 - 1) * n;
+    this.onLookChanged?.();
   }
 
   /** Wechselt die Aussicht mit kurzer Überblendung. */
@@ -362,6 +462,7 @@ export class Room {
         setPanoramaDepth(this.depthOn ? depth : undefined, view.depth);
         this.outdoorParticles.setKind(view.life?.particles);
         this.outdoorParticles.points.visible &&= this.lifeOn && !this.calm;
+        this.trimViews(id);
         animator.add({
           duration: 0.5,
           ease: ease.outQuad,
@@ -466,9 +567,12 @@ export class Room {
   }
 
   private load(id: ViewId): Promise<THREE.Texture> {
-    let p = this.cache.get(id);
+    const key = this.viewKey(id);
+    let p = this.cache.get(key);
     if (!p) {
-      p = this.loader.loadAsync(`${import.meta.env.BASE_URL}views/${VIEWS[id].file}`).then((tex) => {
+      p = this.loader.loadAsync(`${import.meta.env.BASE_URL}views/${key}`).then(async (tex) => {
+        // Vorab entpacken, sonst ruckelt das erste Bild mit der neuen Aussicht
+        await (tex.image as HTMLImageElement).decode?.().catch(() => undefined);
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.wrapS = THREE.RepeatWrapping;
         tex.repeat.x = -1;
@@ -476,7 +580,9 @@ export class Room {
         tex.anisotropy = Math.min(this.anisotropy, 4);
         return tex;
       });
-      this.cache.set(id, p);
+      // Ein gescheiterter Download darf später noch einmal versucht werden
+      p.catch(() => this.cache.delete(key));
+      this.cache.set(key, p);
     }
     return p;
   }
@@ -495,7 +601,7 @@ export class Room {
     const repeat: [number, number] = [1, 1];
     return new THREE.MeshStandardMaterial({
       // Nur auf der flach betrachteten Tischplatte lohnt sich die Mehrarbeit, und nur bei der Farbe
-      map: this.tex(this.hiRes ? 'desk_diff_4k.jpg' : 'desk_diff.jpg', repeat, true, 8),
+      map: this.tex('desk_diff.jpg', repeat, true, 8),
       normalMap: this.tex('desk_nor.jpg', repeat, false),
       roughnessMap: this.tex('desk_rough.jpg', repeat, false),
       // Dunkler und matter als der Scan: Sonst spiegelt das Holz das Fensterlicht milchig
@@ -536,6 +642,8 @@ export class Room {
     for (let i = 0; i < uv.count; i++) uv.setXY(i, (u0 + uv.getX(i) * w) / 60, (v0 + uv.getY(i) * h) / 60);
     const m = new THREE.Mesh(geo, mat);
     m.receiveShadow = true;
+    // Die Wand hält die Sonne ab: Licht fällt nur durch die Scheiben herein
+    m.castShadow = true;
     return m;
   }
 
@@ -588,6 +696,7 @@ export class Room {
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: '#f6f3ee', roughness: 1 }));
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.set(0, R.ceil, (R.z0 + R.z1) / 2);
+    ceiling.castShadow = true;
     g.add(ceiling);
 
     // Dielenboden

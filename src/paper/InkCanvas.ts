@@ -137,9 +137,10 @@ export class InkCanvas {
     g.translate(B / 2, B * 0.68);
     g.rotate((r() - 0.5) * 0.035);
     g.fillText(s.ch, 0, 0);
-    // leichtes "Ausbluten" der Tinte
-    g.globalAlpha = 0.18;
-    g.fillText(s.ch, 0.6, 0.3);
+    // Die Tinte läuft in die Fasern: Der Strich wird satter und bleibt auch aus der Ferne lesbar
+    g.globalAlpha = 0.6;
+    g.fillText(s.ch, 0.9, 0.3);
+    g.fillText(s.ch, -0.7, -0.3);
     g.restore();
 
     // Ungleichmäßiger Anschlagdruck: eine Kante der Type druckt schwächer.
@@ -149,7 +150,7 @@ export class InkCanvas {
       B / 2 + Math.cos(angle) * B * 0.4, B / 2 + Math.sin(angle) * B * 0.4,
       B / 2 - Math.cos(angle) * B * 0.4, B / 2 - Math.sin(angle) * B * 0.4,
     );
-    const weak = 0.1 + r() * 0.35;
+    const weak = 0.06 + r() * 0.3;
     grad.addColorStop(0, `rgba(0,0,0,${weak})`);
     grad.addColorStop(0.6, 'rgba(0,0,0,0)');
     g.fillStyle = grad;

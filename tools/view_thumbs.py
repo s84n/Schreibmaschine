@@ -3,7 +3,7 @@
 
 Aufruf:  python tools/view_thumbs.py alps:alps_field.jpg:0.75:0.55 ...
 Je Aussicht: id:datei:u:v, wobei v die senkrechte Bildmitte ist (0 oben, 1 unten).
-Ergebnis: public/views/thumbs/<id>.jpg, 240 × 150 px, der Ausschnitt, den das Fenster etwa zeigt.
+Ergebnis: public/views/preview/<id>.jpg, 240 × 150 px, der Ausschnitt, den das Fenster etwa zeigt.
 """
 import sys
 from pathlib import Path
@@ -15,7 +15,7 @@ SIZE = (240, 150)
 # Das Fenster zeigt rund 70°
 DEGREES = 70
 
-out_dir = VIEWS / "thumbs"
+out_dir = VIEWS / "preview"
 out_dir.mkdir(exist_ok=True)
 for spec in sys.argv[1:]:
     vid, file, u, v = spec.split(":")

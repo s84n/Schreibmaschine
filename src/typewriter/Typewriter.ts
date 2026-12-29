@@ -93,6 +93,11 @@ export class Typewriter {
     this.mapBars();
   }
 
+  /** Was glänzt und deshalb das Zimmer spiegeln soll. */
+  get shiny(): THREE.MeshStandardMaterial[] {
+    return [this.m.chrome, this.m.steel, this.m.brass, this.m.bakelite];
+  }
+
   setBodyColor(id: BodyColorId): void {
     this.m.lacquer.color.set(BODY_COLORS[id]);
   }
