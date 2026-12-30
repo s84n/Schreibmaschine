@@ -92,7 +92,7 @@ Dieses Projekt steht auf den Schultern von Menschen, die ihre Arbeit frei teilen
 
 **Musik** – eigene Songs des Projekts, erstellt mit KI
 
-**Texturen** – [Poly Haven](https://polyhaven.com) (CC0): Mahagoni, Putzwand, Dielenboden
+**Texturen** – [Poly Haven](https://polyhaven.com) (CC0): Eiche, Putzwand, Dielenboden
 
 **Grafik-Bibliotheken** – [Three.js](https://threejs.org) (MIT), [postprocessing](https://github.com/pmndrs/postprocessing) (Zlib), [N8AO](https://github.com/N8python/n8ao) (CC0)
 

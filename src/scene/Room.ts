@@ -266,7 +266,7 @@ export class Room {
 
   private async swapDesk(big: boolean): Promise<void> {
     const old = this.deskMat.map!;
-    const tex = await this.loader.loadAsync(`${import.meta.env.BASE_URL}textures/${big ? 'desk_diff_4k' : 'desk_diff'}.jpg`).catch(() => undefined);
+    const tex = await this.loader.loadAsync(`${import.meta.env.BASE_URL}textures/${big ? 'desk_oak_4k' : 'desk_diff'}.jpg`).catch(() => undefined);
     if (!tex) return;
     if (big !== this.big) return tex.dispose();
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;

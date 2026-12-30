@@ -2,6 +2,11 @@
 
 Alle Versionen folgen [SemVer](https://semver.org/lang/de/) (`MAJOR.MINOR.PATCH`).
 
+## [1.22.0] – 2026-12-30
+
+### Geändert
+- **Neues Tischholz:** helle Eiche mit kräftiger Maserung statt des dunklen Mahagonis, auch an Radio, Regal und Bilderrahmen.
+
 ## [1.21.0] – 2026-12-30
 
 ### Hinzugefügt
