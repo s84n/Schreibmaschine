@@ -2,7 +2,7 @@
 
 > Zentrale Quelle für alle Planungsdetails. Jede Planänderung wird hier festgehalten (mit Versionsnummer).
 
-**Aktuelle Planversion:** v0.39.0 (2026-12-30) · **Aktuelle App-Version:** v1.22.0
+**Aktuelle Planversion:** v0.40.0 (2027-01-02) · **Aktuelle App-Version:** v1.22.1
 
 ---
 
@@ -22,12 +22,12 @@ originalgetreu. Hosting über **GitHub Pages**, installierbar als **PWA**.
 | 3D-Modell | **Prozedural im Code** aus Three.js-Geometrien (jedes Teil einzeln animierbar) |
 | Stack | **Vite + TypeScript + Three.js**, `vite-plugin-pwa`, Deployment per GitHub Actions |
 | Shader/Optik | `postprocessing`-Library (pmndrs): Depth of Field (Fokus Druckpunkt), Bloom (dezent), Vignette, Film Grain, ACES-Tonemapping, SSAO (abschaltbar). Papier & Tinte über prozedurale Canvas-Textur (statt eigener GLSL-Shader – einfacher, exportierbar) |
-| Sound | Echte Aufnahmen von **Wikimedia Commons** (Anschläge und Rücklauf: CC BY 4.0, Glocke: CC0 – Namensnennung in `public/sounds/LICENSES.md`), als WAV zugeschnitten, Wiedergabe via **Web Audio API** mit Pitch-/Volume-Variation |
+| Sound | Echte Aufnahmen von **Wikimedia Commons** (Anschläge und Rücklauf: CC BY 4.0, Glocke: CC0; Streichholz: Freesound, CC0 – Namensnennung in `public/sounds/LICENSES.md`), als WAV zugeschnitten, Wiedergabe via **Web Audio API** mit Pitch-/Volume-Variation |
 | Layout | **QWERTZ/QWERTY umschaltbar**, UI **Deutsch + Englisch** |
 | Lizenzen | CC0 bevorzugt; CC BY / CC BY-SA nur mit Namensnennung (README + `LICENSES.md` + Credits in der App). BY-SA gilt nur für die bearbeitete Bilddatei, nicht für den Code |
 | Atmosphäre | Geschlossenes Zimmer (weiße Putzwände, Dielenboden, Decke) mit Sprossenfenster knapp über Tischhöhe und Deko (Regale, Efeutute, Bücher, Bild, Tasse); Aussicht wählbar (Poly-Haven-Panoramen CC0, als Horizontband auf Kugel hinter dem Fenster); Tisch/Wand mit Poly-Haven-PBR-Texturen (CC0) |
 | Musik | **Eigene KI-Songs** aus `public/music` (Auswahlmenü, Dauerschleife), gestreamt und nicht im PWA-Precache (offline keine Musik), standardmäßig aus, eigener Lautstärkeregler |
-| Klangkette | Anschläge → EQ → Kompressor (+ dezenter Faltungshall) → Limiter; Ziel: Tippen ≈ −18 LUFS, Musik ≈ 6–7 dB darunter |
+| Klangkette | Anschläge → EQ (Höhen gedämpft) → Kompressor (+ Hauch Zimmerhall, 0,28 s) → Limiter; Ziel: gemütlich und trocken, Tippen ≈ −22 LUFS, Musik ≈ 6–7 dB darunter |
 | Schrift | **Special Elite** (Apache 2.0) über `@fontsource/special-elite`, lokal gebündelt (offline-fähig) |
 | GitHub | Repo `s84n/Schreibmaschine`, Push per eigenem Deploy-Key (SSH), Autor `s84n` mit noreply-Adresse – keine privaten Daten im Repo. Deploy über GitHub Actions → Pages |
 | Smartphone | Echtes Erzwingen des Querformats geht nur per Vollbild + Orientation-Lock (nicht in iOS Safari). Daher: Sperrhinweis im Hochformat überall, Lock-Button wo verfügbar. Kein CSS-Drehen der Seite, weil die Systemtastatur sonst quer zum Bild aufginge |
@@ -169,6 +169,7 @@ Status hier in `plan.md` (Abschnitt 7). Bugfixes = PATCH, neue Features = MINOR.
 
 - **v0.0.1** (2026-10-29) – Initialplanung, Grundsatzentscheidungen getroffen (Abschnitt 2).
 - **v0.1.0** (2026-10-29) – Offene Punkte entschieden: Sounds von Wikimedia Commons (CC BY/CC0), Schrift Special Elite, vorerst lokal ohne GitHub. Papier-/Tinten-Optik über Canvas-Textur statt GLSL. App-Stand **v0.8.0** umgesetzt (Roadmap v0.1–v0.8 + PWA-Grundgerüst). Zusätzlich umgesetzt: Rücktaste mit Überschreiben, Tabulator, Feststelltaste, Text-Export, Gehäusefarben.
+- **v0.40.0** (2027-01-02) – Nutzer-Feedback („hallig“, „zu brachial“) → App v1.22.1: Hall von 0,9 auf 0,28 s gekürzt und mehr als halbiert, High-Shelf −7 dB nur für die Maschine (`warm`), Glocke läuft deshalb über den `foley`-Bus. Der Hall-Eindruck kam auch vom `lift`-Nachschlag 130 ms nach jedem Anschlag, jetzt rund 9 dB leiser. Gemessen: Tippen −20 → −22 LUFS, Rücklauf −13 → −19, Leertaste −21 → −28, Streichholz −20 → −31. Streichholz ist jetzt eine CC0-Aufnahme (`match.wav`) statt erzeugtem Rauschen.
 - **v0.39.0** (2026-12-30) – Nutzerwunsch → App v1.22.0: Mahagoni durch helle Eiche ersetzt (Poly Haven „Oak Veneer 01“), aus sechs Hölzern in der Szene gewählt. Textur um 90° gedreht (Maserung muss waagerecht laufen, Normalen mitgedreht) und auf eine mittlere Farbe von etwa 208/170/118 angepasst; `deskMaterial` dunkelt sie weiter ab. Das 4K-Bild heißt neu `desk_oak_4k.jpg`, weil der Browser-Zwischenspeicher unter dem alten Namen das alte Holz ausliefern würde.
 - **v0.38.0** (2026-12-30) – Nutzerwunsch → App v1.21.0: Klangpaket. Die Anschläge der (elektrischen) Smith-Corona sind durch Ausschnitte aus „WWS Typewriter“ (mechanische Erika 5) ersetzt: 16 × `type_` (Aufschlag), 12 × `lift_` (Taste fällt zurück, rund 150 ms später, getrennt abgespielt), `run` (Wagenlauf, geloopt auf die Zeilenlänge), `stop`. Modellklang über `VOICES` in `AudioEngine.ts`. Zimmergeräusche und Kulisse (`Ambience.ts`, Zutaten je Aussicht in `PLACES`) sind vollständig erzeugt; gemeinsame Basis mit dem Regen ist `Soundscape.ts`. Regler wirken quadratisch, Einstellungsformat 3 rechnet alte Werte per Wurzel um. Gemessen: Tippen so laut wie vorher, Kulisse rund 8–15 dB unter dem Regen, Musik beim Tippen etwa 2–3 dB leiser.
 - **v0.37.0** (2026-12-30) – Nutzerwunsch → App v1.20.0: Goldene Stunde als dritte Tageszeit (`time: 'golden'`, in `Room.setTime(night, gold)` ein eigener Wert neben der Nacht). Der Abendhimmel entsteht im Himmel-Shader aus dem Tagbild (`uGold`), keine zusätzlichen Bilder. Bei Regen und Dämmerungsbildern (Dubai, Sternennacht) schwächer. Radio-Idee vom Nutzer verworfen, weil es schon Musik gibt. Tasse und Kerze zeitgemäß neu (`buildCoffeeSet`, `waxGeometry`): Wachsnasen sind Verformungen eines einzigen Zylinders. Schreibtisch entzerrt: Bücher links hinten, Kerze (28,5, −20), Radio (45, −21); die Kerze muss auch bei 16:10 und auf Tablets im Bild bleiben. Atmen von v1.17 war zu stark, v1.16 zu schwach: jetzt etwa ein Drittel von v1.17, ein Atemzug 6 s.

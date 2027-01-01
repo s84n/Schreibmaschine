@@ -72,6 +72,7 @@ Dieses Projekt steht auf den Schultern von Menschen, die ihre Arbeit frei teilen
 
 **Klänge** – [Wikimedia Commons](https://commons.wikimedia.org)
 - Tastenanschläge und Wagenrücklauf: [„WWS Typewriter“](https://commons.wikimedia.org/wiki/File:WWS_Typewriter.ogg) von **Work With Sounds / Konrad Gutkowski**, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- Streichholz: [„Match strike 02“](https://freesound.org/people/scalywhale/sounds/423810) von **scalywhale**, CC0
 - Glocke: [„typewriter-ding-near-mono“](https://commons.wikimedia.org/wiki/File:406243_stubb_typewriter-ding-near-mono.wav) von **_stubb**, CC0
 
 **Aussichten aus dem Fenster**

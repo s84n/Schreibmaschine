@@ -57,7 +57,7 @@ const BODY_MODES: [freq: number, gain: number, length: number][] = [
  * Anschlag, Zurückfallen der Taste, Wagenlauf und Wagenstopp stammen von einer mechanischen Erika 5.
  *
  * Signalweg der Maschinengeräusche:
- *   Stimmen → EQ (Tiefen-Shelf + Präsenz) → Kompressor → Ausgang
+ *   Stimmen → EQ (Höhen gedämpft, Tiefen-Shelf) → Kompressor → Ausgang
  *                                         ↘ kleiner Raumhall (Faltung) ↗
  * Musik, Regen und Umgebung laufen über je einen eigenen Bus in den Ausgang; am Ende sitzt ein Limiter.
  * Die Musik tritt beim Tippen etwas zurück.
@@ -77,6 +77,7 @@ export class AudioEngine {
   private lifts: AudioBuffer[] = [];
   private run?: AudioBuffer;
   private stop?: AudioBuffer;
+  private match?: AudioBuffer;
   private voice: Voice = VOICES.reise;
   private volume = 0.9;
   private musicVolume = 0.7;
@@ -115,7 +116,12 @@ export class AudioEngine {
     this.softFilter.Q.value = 0.3;
     this.softGain = ctx.createGain();
     const chain = this.buildSfxChain(ctx, this.master);
-    this.sfx.connect(this.softFilter).connect(this.softGain).connect(chain);
+    // Die Aufnahmen sind sehr nah und spitz: Die Höhen treten zurück, als stünde die Maschine auf einer Schreibunterlage
+    const warm = ctx.createBiquadFilter();
+    warm.type = 'highshelf';
+    warm.frequency.value = 3200;
+    warm.gain.value = -7;
+    this.sfx.connect(warm).connect(this.softFilter).connect(this.softGain).connect(chain);
     this.foley = ctx.createGain();
     this.foley.connect(chain);
     this.musicBus = ctx.createGain();
@@ -215,8 +221,8 @@ export class AudioEngine {
         break;
       case 'space':
         // Leertaste: kein Typenaufschlag, nur die breite Taste und der Schaltschritt
-        this.playBuffer(this.pick(this.lifts), when, { rate: 0.82 + Math.random() * 0.06, gain: 0.42 * g, lowpass: 2600 });
-        this.thump(when, 0.22 * g, 70);
+        this.playBuffer(this.pick(this.lifts), when, { rate: 0.82 + Math.random() * 0.06, gain: 0.3 * g, lowpass: 2200 });
+        this.thump(when, 0.13 * g, 75);
         this.escapement(when + 0.018, 0.8 * g);
         this.hush(when);
         break;
@@ -233,7 +239,7 @@ export class AudioEngine {
         this.playBuffer(this.pick(this.lifts), when, { rate: 0.62, gain: 0.4 * g, lowpass: 700 });
         break;
       case 'bell':
-        this.playBuffer(this.bell, when, { rate: 0.98 + Math.random() * 0.04, gain: 0.6 * g * curve(this.bellVolume) });
+        this.playBuffer(this.bell, when, { rate: 0.98 + Math.random() * 0.04, gain: (this.soft ? 0.27 : 0.46) * g * curve(this.bellVolume), out: this.foley! });
         break;
       case 'return':
         this.carriageReturn(when, opts.duration ?? 0.5, g * curve(this.returnVolume));
@@ -272,12 +278,8 @@ export class AudioEngine {
         break;
       }
       case 'match': {
-        // Streichholz: Reiben, Aufflammen, ruhiges Brennen
-        const out = this.foley!;
-        this.swell(out, when, 4200, 0.8, 0.12 * g, 0.03, 0.2);
-        this.swell(out, when + 0.17, 2200, 0.5, 0.34 * g, 0.04, 0.45);
-        this.swell(out, when + 0.2, 420, 0.6, 0.3 * g, 0.08, 0.7);
-        for (let i = 0; i < 6; i++) this.burst(out, when + 0.3 + Math.random() * 0.6, 3000 + Math.random() * 3000, 3, 0.05 * g, 0.006);
+        // Streichholz: leises Anreiben, kleine Flamme
+        this.playBuffer(this.match, when, { rate: 0.94 + Math.random() * 0.08, gain: 0.16 * g, out: this.foley! });
         break;
       }
       case 'blow': {
@@ -312,8 +314,8 @@ export class AudioEngine {
       src.playbackRate.linearRampToValueAtTime(speed * (1 + 0.3 * duration), end);
       const env = ctx.createGain();
       env.gain.setValueAtTime(0.0001, start);
-      env.gain.linearRampToValueAtTime(0.75 * level, start + 0.06);
-      env.gain.setValueAtTime(0.75 * level, end - 0.02);
+      env.gain.linearRampToValueAtTime(0.4 * level, start + 0.06);
+      env.gain.setValueAtTime(0.4 * level, end - 0.02);
       env.gain.linearRampToValueAtTime(0.0001, end + 0.03);
       const pan = ctx.createStereoPanner();
       pan.pan.setValueAtTime(-0.25, start);
@@ -323,8 +325,8 @@ export class AudioEngine {
       src.stop(end + 0.05);
     }
     // Aus voller Fahrt schlägt der Wagen härter an
-    const force = (0.55 + 0.6 * Math.min(0.6, duration)) * level;
-    this.playBuffer(this.stop, end, { rate: (0.96 + Math.random() * 0.08) * rate, gain: force });
+    const force = (0.22 + 0.28 * Math.min(0.6, duration)) * level;
+    this.playBuffer(this.stop, end, { rate: (0.96 + Math.random() * 0.08) * rate, gain: force, lowpass: 1800 });
     this.playBuffer(this.pick(this.lifts), end, { rate: 0.9 * rate, gain: 0.5 * force });
     this.thump(end, 0.2 * force * thump, 75);
   }
@@ -362,12 +364,12 @@ export class AudioEngine {
     this.playBuffer(this.pick(this.strikes, voice), when, {
       rate: (0.97 + (voice % 7) * 0.01 + Math.random() * 0.012) * rate,
       gain: force,
-      lowpass: 3500 + 9000 * force * force,
+      lowpass: 2800 + 4200 * force * force,
       out,
     });
     // Gummiwalze und Gehäuse: Das Mikrofon hat den Körperschall der Maschine kaum erfasst
     this.burst(out, when, (1150 + (voice % 5) * 90) * body, 1, 0.2 * force, 0.016);
-    this.thump(when, 0.34 * force * thump, 85 + Math.random() * 15, out);
+    this.thump(when, 0.24 * force * thump, 85 + Math.random() * 15, out);
     for (const [freq, gain, length] of BODY_MODES) {
       this.ring(out, when, freq * body * (0.99 + Math.random() * 0.02), gain * force * ring, length);
     }
@@ -376,7 +378,7 @@ export class AudioEngine {
 
     // Die Taste kommt hoch und der Hebel fällt zurück auf die Ablage
     const back = when + 0.11 + (voice % 4) * 0.01 + Math.random() * 0.03;
-    this.playBuffer(this.pick(this.lifts), back, { rate: (0.98 + Math.random() * 0.08) * rate, gain: 0.2 * force, out });
+    this.playBuffer(this.pick(this.lifts), back, { rate: (0.98 + Math.random() * 0.08) * rate, gain: 0.085 * force, lowpass: 2600, out });
   }
 
   /** Schaltklinke: Der Wagen rückt um einen Schritt, ein feiner metallischer Tick. */
@@ -462,17 +464,12 @@ export class AudioEngine {
     const low = ctx.createBiquadFilter();
     low.type = 'lowshelf';
     low.frequency.value = 180;
-    low.gain.value = 5;
+    low.gain.value = 3;
     const box = ctx.createBiquadFilter();
     box.type = 'peaking';
     box.frequency.value = 600;
     box.Q.value = 1.2;
     box.gain.value = -2.5;
-    const presence = ctx.createBiquadFilter();
-    presence.type = 'peaking';
-    presence.frequency.value = 3500;
-    presence.Q.value = 0.9;
-    presence.gain.value = 2;
 
     const comp = ctx.createDynamicsCompressor();
     // Sanft eingestellt, damit harte und weiche Anschläge unterscheidbar bleiben
@@ -484,14 +481,14 @@ export class AudioEngine {
     const makeup = ctx.createGain();
     makeup.gain.value = 1.5;
 
-    low.connect(box).connect(presence).connect(comp).connect(makeup).connect(out);
+    low.connect(box).connect(comp).connect(makeup).connect(out);
 
-    // Kleiner Holzraum: kurzer, dunkler Hall, sehr dezent beigemischt
+    // Möbliertes Zimmer: nur ein Hauch früher, dunkler Reflexionen, keine hörbare Hallfahne
     const verb = ctx.createConvolver();
-    verb.buffer = this.roomImpulse(ctx, 0.9);
+    verb.buffer = this.roomImpulse(ctx, 0.28);
     const wet = ctx.createGain();
-    wet.gain.value = 0.16;
-    presence.connect(verb).connect(wet).connect(out);
+    wet.gain.value = 0.07;
+    box.connect(verb).connect(wet).connect(out);
     return low;
   }
 
@@ -505,7 +502,7 @@ export class AudioEngine {
       let lp = 0;
       for (let i = 0; i < len; i++) {
         const t = i / len;
-        const k = 0.6 - 0.5 * t; // Tiefpass wird mit der Zeit stärker
+        const k = 0.35 - 0.27 * t; // Tiefpass wird mit der Zeit stärker
         lp += k * ((Math.random() * 2 - 1) - lp);
         // frühe Reflexionen etwas betonen
         const early = i < rate * 0.03 && Math.random() < 0.004 ? 2.5 : 1;
@@ -571,12 +568,13 @@ export class AudioEngine {
     };
     const series = (name: string, count: number) =>
       Promise.all(Array.from({ length: count }, (_, i) => fetchBuf(`${name}_${String(i + 1).padStart(2, '0')}.wav`)));
-    [this.strikes, this.lifts, this.bell, this.run, this.stop] = await Promise.all([
+    [this.strikes, this.lifts, this.bell, this.run, this.stop, this.match] = await Promise.all([
       series('type', STRIKE_COUNT),
       series('lift', LIFT_COUNT),
       fetchBuf('bell.wav'),
       fetchBuf('run.wav'),
       fetchBuf('stop.wav'),
+      fetchBuf('match.wav'),
     ]);
   }
 }

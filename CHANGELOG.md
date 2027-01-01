@@ -2,6 +2,12 @@
 
 Alle Versionen folgen [SemVer](https://semver.org/lang/de/) (`MAJOR.MINOR.PATCH`).
 
+## [1.22.1] – 2027-01-02
+
+### Geändert
+- **Gemütlichere Schreibmaschine:** Der Nachhall ist fast verschwunden, die Höhen und der Bass sind weicher. Die zurückfallende Taste klingt nicht mehr wie ein Echo, Wagenrücklauf und Leertaste sind deutlich leiser.
+- **Kerze anzünden:** Statt des lauten Fauchens ist jetzt ein echtes Streichholz zu hören, leise und weich.
+
 ## [1.22.0] – 2026-12-30
 
 ### Geändert
